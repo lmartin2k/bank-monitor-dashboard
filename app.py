@@ -1,0 +1,795 @@
+import os
+import sqlite3
+import pandas as pd
+import plotly.express as px
+import streamlit as st
+
+# ==========================================
+# PAGE CONFIGURATION
+# ==========================================
+st.set_page_config(
+    page_title="Short Line Advisors | Bank & Digital Rail Monitor",
+    page_icon="⚙️",
+    layout="wide",
+)
+
+DB_PATH = "call_reports.db"
+
+# ==========================================
+# BRAND COLORS & INLINE MONO SVG ICONS
+# (High-Contrast Short Line Advisors Palette)
+# ==========================================
+CHARCOAL = "#1A1A1A"
+SLATE_BLUE = "#1E3A5F"
+MED_DARK_BLUE = "#1E4D7B"   # Replaces light grey fonts for high readability
+BLUE_GREY = "#4A6572"       # Replaces near-white fonts for secondary labels
+STEEL_BLUE = "#3B6998"
+BORDER_GREY = "#B0BEC5"
+WHITE = "#FFFFFF"
+MIDNIGHT_NAVY = "#0F2537"
+ICE_BLUE_BG = "#EBF1F6"
+ICE_BLUE_HOVER = "#DCE6F0"
+
+PASTEL_PRIMARY_PALETTE = [
+    "#5B9BD5",
+    "#FF6961",
+    "#F4C430",
+    "#77DD77",
+    "#B39EB5",
+]
+
+ICON_BANK = f"""
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{SLATE_BLUE}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 8px;">
+  <polygon points="12 2 2 7 22 7 12 2"></polygon>
+  <line x1="6" y1="7" x2="6" y2="18"></line>
+  <line x1="10" y1="7" x2="10" y2="18"></line>
+  <line x1="14" y1="7" x2="14" y2="18"></line>
+  <line x1="18" y1="7" x2="18" y2="18"></line>
+  <rect x="3" y="18" width="18" height="3"></rect>
+</svg>
+"""
+
+ICON_GEAR = f"""
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{CHARCOAL}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 8px;">
+  <circle cx="12" cy="12" r="3"></circle>
+  <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+</svg>
+"""
+
+ICON_CHAIN = f"""
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{SLATE_BLUE}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 8px;">
+  <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path>
+  <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>
+</svg>
+"""
+
+ICON_DOLLAR = f"""
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{SLATE_BLUE}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 8px;">
+  <circle cx="12" cy="12" r="9"></circle>
+  <path d="M15 9.5a3 3 0 0 0-6 0c0 3 6 2 6 5a3 3 0 0 1-6 0"></path>
+  <line x1="12" y1="6" x2="12" y2="18"></line>
+</svg>
+"""
+
+# ==========================================
+# CUSTOM CSS: HIGH-CONTRAST WHITE, SLATE BLUE & BLUE-GREY THEME
+# ==========================================
+st.markdown(
+    f"""
+    <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600;700&family=Playfair+Display:wght@500;600&display=swap');
+
+    /* Crisp white background & dark charcoal body text */
+    html, body, [class*="css"], .stApp {{
+        background-color: {WHITE} !important;
+        color: {CHARCOAL} !important;
+        font-family: 'Inter', sans-serif !important;
+        font-weight: 400;
+    }}
+
+    /* Header: Inter Bold */
+    h1 {{
+        font-family: 'Inter', sans-serif !important;
+        font-weight: 700 !important;
+        color: {CHARCOAL} !important;
+        letter-spacing: -0.02em;
+        margin-bottom: 0.1rem !important;
+    }}
+
+    /* Subheaders: Playfair Display Medium */
+    h2, h3, .sla-subheader {{
+        font-family: 'Playfair Display', serif !important;
+        font-weight: 600 !important;
+        color: {SLATE_BLUE} !important;
+        letter-spacing: 0.01em;
+    }}
+
+    /* Top Brand Banner */
+    .sla-header-box {{
+        border-bottom: 2px solid {CHARCOAL};
+        padding-bottom: 12px;
+        margin-bottom: 18px;
+    }}
+    .sla-tagline {{
+        font-family: 'Playfair Display', serif;
+        font-weight: 600;
+        font-size: 1.15rem;
+        color: {SLATE_BLUE};
+        margin-top: 2px;
+    }}
+    .sla-sources {{
+        font-size: 0.85rem;
+        font-weight: 500;
+        color: {MED_DARK_BLUE};
+        margin-top: 4px;
+    }}
+
+    /* Section Header Bar with Mono Icon */
+    .sla-section-title {{
+        font-family: 'Playfair Display', serif;
+        font-weight: 600;
+        font-size: 1.35rem;
+        color: {CHARCOAL};
+        border-left: 4px solid {SLATE_BLUE};
+        padding-left: 12px;
+        margin: 8px 0 16px 0;
+    }}
+
+    /* High-contrast Widget Labels (Dropdowns, Sliders, Number Inputs) */
+    label, .stSelectbox label, .stNumberInput label, .stSlider label,
+    div[data-testid="stWidgetLabel"] p {{
+        font-family: 'Inter', sans-serif !important;
+        font-weight: 600 !important;
+        color: {MED_DARK_BLUE} !important;
+        font-size: 0.88rem !important;
+    }}
+
+    /* Input Boxes & Dropdown Text */
+    div[data-baseweb="select"] > div,
+    div[data-baseweb="input"] > div {{
+        background-color: {WHITE} !important;
+        color: {CHARCOAL} !important;
+        border-color: {BLUE_GREY} !important;
+    }}
+    div[data-baseweb="select"] span,
+    input {{
+        color: {CHARCOAL} !important;
+        font-weight: 500 !important;
+    }}
+
+    /* Slider Min/Max Tick & Value Text */
+    div[data-testid="stTickBarMin"],
+    div[data-testid="stTickBarMax"],
+    div[data-testid="stThumbValue"] {{
+        color: {BLUE_GREY} !important;
+        font-weight: 600 !important;
+    }}
+
+    /* Metric KPI Cards */
+    div[data-testid="stMetric"] {{
+        background-color: #F4F7FA !important;
+        border: 1px solid {BORDER_GREY} !important;
+        border-top: 3px solid {SLATE_BLUE} !important;
+        border-radius: 4px !important;
+        padding: 12px 16px !important;
+    }}
+    div[data-testid="stMetricLabel"], div[data-testid="stMetricLabel"] p {{
+        font-family: 'Inter', sans-serif !important;
+        font-weight: 700 !important;
+        color: {MED_DARK_BLUE} !important;
+        text-transform: uppercase;
+        font-size: 0.80rem !important;
+        letter-spacing: 0.04em;
+    }}
+    div[data-testid="stMetricValue"] {{
+        font-family: 'Inter', sans-serif !important;
+        font-weight: 700 !important;
+        color: {CHARCOAL} !important;
+    }}
+
+    /* Tabs Styling (Medium-Dark Blue Inactive, Slate Blue Active) */
+    button[data-baseweb="tab"] {{
+        font-family: 'Inter', sans-serif !important;
+        font-weight: 600 !important;
+        color: {MED_DARK_BLUE} !important;
+        background-color: transparent !important;
+    }}
+    button[data-baseweb="tab"][aria-selected="true"] {{
+        color: {SLATE_BLUE} !important;
+        border-bottom: 3px solid {SLATE_BLUE} !important;
+    }}
+
+    /* Expander (Glossary Window) Light Ice-Blue Header */
+    div[data-testid="stExpander"] {{
+        background-color: {WHITE} !important;
+        border: 1px solid {BORDER_GREY} !important;
+        border-radius: 6px !important;
+        overflow: hidden;
+    }}
+    div[data-testid="stExpander"] details summary {{
+        background-color: {ICE_BLUE_BG} !important;
+        color: {MED_DARK_BLUE} !important;
+        padding: 10px 14px !important;
+    }}
+    div[data-testid="stExpander"] details summary:hover {{
+        background-color: {ICE_BLUE_HOVER} !important;
+    }}
+    div[data-testid="stExpander"] details summary p,
+    div[data-testid="stExpander"] details summary span,
+    div[data-testid="stExpander"] details summary svg {{
+        color: {MED_DARK_BLUE} !important;
+        fill: {MED_DARK_BLUE} !important;
+        font-weight: 600 !important;
+    }}
+
+    /* Captions & Helper Text */
+    .stCaption, small, p {{
+        color: {BLUE_GREY};
+    }}
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+# ==========================================
+# HELPER: APPLY SHORT LINE ADVISORS CHART THEME
+# ==========================================
+def style_sla_chart(fig):
+    fig.update_layout(
+        plot_bgcolor=WHITE,
+        paper_bgcolor=WHITE,
+        font=dict(family="Inter, sans-serif", color=MED_DARK_BLUE, size=12),
+        title_font=dict(
+            family="Playfair Display, serif", color=CHARCOAL, size=17
+        ),
+         legend=dict(
+             bgcolor="#F8FAFC",
+             bordercolor=MED_DARK_BLUE,
+             borderwidth=1,
+             font=dict(family="Inter, sans-serif", color=MIDNIGHT_NAVY, size=12),
+             title=dict(
+                 font=dict(
+                     family="Inter, sans-serif", color=MIDNIGHT_NAVY, size=13
+                 )
+             ),
+         ),
+        xaxis=dict(
+            showgrid=False,
+            linecolor=CHARCOAL,
+            linewidth=1,
+            title_font=dict(color=MED_DARK_BLUE),
+            tickfont=dict(color=MED_DARK_BLUE),
+        ),
+        yaxis=dict(
+            gridcolor="#E2E8F0",
+            linecolor=CHARCOAL,
+            linewidth=1,
+            title_font=dict(color=MED_DARK_BLUE),
+            tickfont=dict(color=MED_DARK_BLUE),
+        ),
+        margin=dict(t=55, b=40, l=45, r=25),
+    )
+    return fig
+
+# ==========================================
+# DATA LOADING (CACHED FOR SPEED)
+# ==========================================
+@st.cache_data(ttl=3600)
+def run_query(query, params=()):
+    """Opens SQLite in fast read-only URI mode and returns a DataFrame."""
+    with sqlite3.connect(f"file:{DB_PATH}?mode=ro", uri=True) as conn:
+        return pd.read_sql_query(query, conn, params=params)
+
+@st.cache_data(ttl=3600)
+def get_available_quarters():
+    df = run_query(
+        "SELECT DISTINCT report_date FROM quarterly_metrics ORDER BY report_date DESC"
+    )
+    return df["report_date"].tolist()
+
+# ==========================================
+# HEADER BANNER (MATCHED TO SHORT LINE ADVISORS)
+# ==========================================
+col_logo, col_title = st.columns([1, 7])
+with col_logo:
+    if os.path.exists("logo.png"):
+        st.image("logo.png", width=95)
+    else:
+        st.markdown(
+            f"""
+            <div style="width:76px;height:76px;border-radius:50%;border:3px solid {CHARCOAL};display:flex;align-items:center;justify-content:center;background:#F4F7FA;margin-top:4px;">
+                <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="{CHARCOAL}" stroke-width="1.8">
+                    <polygon points="12 2 2 7 22 7 12 2"></polygon>
+                    <line x1="6" y1="7" x2="6" y2="18"></line>
+                    <line x1="10" y1="7" x2="10" y2="18"></line>
+                    <line x1="14" y1="7" x2="14" y2="18"></line>
+                    <line x1="18" y1="7" x2="18" y2="18"></line>
+                    <rect x="3" y="18" width="18" height="3"></rect>
+                </svg>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+
+with col_title:
+    st.markdown(
+        f"""
+        <div class="sla-header-box">
+            <h1>SHORT LINE ADVISORS</h1>
+            <div class="sla-tagline">Bank Surveillance &amp; Modern Payment Rail Intelligence</div>
+            <div class="sla-sources">
+                Data Sources: FFIEC Central Data Repository (Call Reports) &amp; Regulated Digital Dollar Disclosures
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+quarters = get_available_quarters()
+if not quarters:
+    st.error(
+        "No data found in call_reports.db. Run 1_download_data.py and 2_build_database.py first."
+    )
+    st.stop()
+
+tab1, tab2, tab3 = st.tabs([
+    "TROUBLED BANK SCREENER",
+    "SINGLE-BANK 12Q TRAJECTORY",
+    "STABLECOINS & DEPOSIT TOKENS",
+])
+
+# ==========================================
+# TAB 1: TROUBLED BANK SCREENER
+# ==========================================
+with tab1:
+    st.markdown(
+        f'<div class="sla-section-title">{ICON_BANK}Cross-Sectional &amp; Rolling Anomaly Bank Distress Screener</div>',
+        unsafe_allow_html=True,
+    )
+
+    col_f1, col_f2, col_f3, col_f4 = st.columns(4)
+    with col_f1:
+        selected_q = st.selectbox("Reporting Quarter", quarters, index=0)
+    with col_f2:
+        min_assets_m = st.number_input(
+            "Min Total Assets ($ Millions)", min_value=0, value=100, step=50
+        )
+    with col_f3:
+        min_camels_z = st.slider(
+            "Min Composite CAMELS Z-Score",
+            min_value=-1.0,
+            max_value=4.0,
+            value=1.0,
+            step=0.25,
+        )
+    with col_f4:
+        min_hist_npl_z = st.slider(
+            "Min 12Q Rolling NPL Z-Score",
+            min_value=-1.0,
+            max_value=5.0,
+            value=0.0,
+            step=0.25,
+        )
+
+    sql = """
+        SELECT b.cert_number AS "FDIC Cert",
+               b.bank_name AS "Bank Name",
+               b.state AS "State",
+               ROUND(m.total_assets / 1000.0, 1) AS "Assets ($M)",
+               ROUND(m.cet1_ratio * 100, 2) AS "CET1 (%)",
+               ROUND(m.texas_ratio * 100, 1) AS "Texas Ratio (%)",
+               ROUND(m.npa_to_assets * 100, 2) AS "NPA / Assets (%)",
+               ROUND(m.uninsured_ratio * 100, 1) AS "Uninsured Dep (%)",
+               ROUND(m.cre_to_tier1_plus_acl * 100, 0) AS "CRE / Cap (%)",
+               ROUND(m.bank_z_score, 1) AS "Bank Z-Score",
+               ROUND(m.altman_z_prime, 2) AS "Altman Z''",
+               ROUND(m.z_hist_npl, 2) AS "12Q NPL Z",
+               ROUND(m.composite_camels_z, 2) AS "CAMELS Z"
+        FROM quarterly_metrics m
+        JOIN banks b ON m.rssd_id = b.rssd_id
+        WHERE m.report_date = ?
+          AND (m.total_assets / 1000.0) >= ?
+          AND COALESCE(m.composite_camels_z, -99) >= ?
+          AND COALESCE(m.z_hist_npl, -99) >= ?
+        ORDER BY m.composite_camels_z DESC
+        LIMIT 250
+    """
+    watchlist_df = run_query(
+        sql, (selected_q, min_assets_m, min_camels_z, min_hist_npl_z)
+    )
+
+    m1, m2, m3 = st.columns(3)
+    m1.metric("Flagged Institutions", f"{len(watchlist_df):,}")
+    if not watchlist_df.empty:
+        m2.metric(
+            "Combined Flagged Assets",
+            f"${watchlist_df['Assets ($M)'].sum() / 1000:,.1f} B",
+        )
+        m3.metric(
+            "Median Texas Ratio", f"{watchlist_df['Texas Ratio (%)'].median():.1f}%"
+        )
+
+    st.dataframe(watchlist_df, use_container_width=True, hide_index=True)
+
+    with st.expander(
+        "Metric Glossary, Troubled-Bank Red Flags & Screening Methodology"
+    ):
+        st.markdown(
+            f"### {ICON_GEAR}Why Composite CAMELS Z-Score & 12Q Rolling NPL Z-Score Are Used as Primary Screens",
+            unsafe_allow_html=True,
+        )
+        st.markdown("""
+* **Why Composite CAMELS Z-Score instead of a single ratio?** Bank failures rarely stem from one isolated metric—they occur when **multiple vulnerabilities compound simultaneously** (thin capital, rising bad loans, weak earnings, and runnable uninsured deposits). A single credit ratio misses liquidity-driven runs (such as SVB), while a capital-only screen misses rapidly deteriorating loan books. Combining peer-normalized Z-scores across Capital, Asset Quality, Earnings, and Liquidity surfaces multi-factor distress early.
+* **Why 12Q Rolling NPL Z-Score alongside Peer Z-Scores?** Peer Z-scores identify which banks look weakest *relative to peers today*, whereas the **12-Quarter Rolling NPL Z-Score** measures whether a bank's nonperforming loans just spiked abnormally *compared to its own 3-year baseline*. Catching a bank jumping from `0.2%` to `1.4%` NPAs flags acute underwriting deterioration quarters before it reaches absolute regulatory failure thresholds.
+
+---
+
+#### Metric Definitions & Troubled-Bank Warning Thresholds
+
+* **CAMELS Z (`composite_camels_z`):** Equal-weighted composite of peer-group Z-scores across CET1 Capital (-), NPA Ratio (+), Texas Ratio (+), ROA (-), Liquid Assets (-), and Uninsured Deposits (+). *Troubled Signal:* **> +1.50** indicates severe multi-factor peer outlier status; **> +2.00** warrants immediate scrutiny.
+* **12Q NPL Z (`z_hist_npl`):** Standard deviations that current Nonperforming Loans sit above the bank's own trailing 12-quarter average. *Troubled Signal:* **> +2.00 SD** signals a statistically abnormal break in credit quality vs. the bank's recent history.
+* **CET1 (%):** Common Equity Tier 1 Capital divided by Risk-Weighted Assets (blank for CBLR community banks). *Troubled Signal:* **< 7.0%** approaches regulatory capital conservation buffer minimums; **< 4.5%** is undercapitalized.
+* **Texas Ratio (%):** `(Nonaccrual Loans + 90+ DPD + OREO) / (Tangible Equity + Allowance for Credit Losses)`. *Troubled Signal:* **> 50%** signals elevated solvency pressure; **> 100%** historically correlates with high failure risk.
+* **NPA / Assets (%):** Nonperforming Assets (nonaccrual, 90+ days past due, and foreclosed real estate) as a % of Total Assets. *Troubled Signal:* **> 2.0%** indicates meaningful asset quality stress; **> 5.0%** indicates severe distress.
+* **Uninsured Dep (%):** Estimated deposits above the $250,000 FDIC insurance cap as a % of Total Deposits. *Troubled Signal:* **> 40%–50%** creates heightened run vulnerability if confidence wavers or unrealized losses exist.
+* **CRE / Cap (%):** Total Commercial Real Estate loans divided by `(Tier 1 Capital + ACL)`. *Troubled Signal:* **> 300%** (combined with >50% 3-year CRE growth) triggers federal interagency CRE concentration guidance.
+* **Bank Z-Score:** `(ROA + Equity/Assets) / StdDev(ROA)` — number of standard deviations ROA must fall to wipe out equity. *Troubled Signal:* **Lower is riskier.** Values **< 10** (or falling sharply) indicate thin earnings/capital cushion against shocks.
+* **Altman Z'':** Modified 4-factor Altman distress score adapted for financial/non-manufacturing firms. *Troubled Signal:* **< 1.10** = Distress Zone; **1.10–2.60** = Grey Zone; **> 2.60** = Safe Zone.
+""")
+
+# ==========================================
+# TAB 2: SINGLE-BANK 12Q HISTORICAL TRAJECTORY
+# ==========================================
+with tab2:
+    st.markdown(
+        f'<div class="sla-section-title">{ICON_GEAR}Single-Bank 12-Quarter Trajectory &amp; Rolling Anomaly Alerts</div>',
+        unsafe_allow_html=True,
+    )
+
+    banks_list = run_query(
+        "SELECT rssd_id, bank_name || ' (' || state || ' - Cert #' || COALESCE(cert_number, 'N/A') || ')' AS label FROM banks ORDER BY bank_name"
+    )
+    selected_label = st.selectbox(
+        "Search & Select Bank", banks_list["label"].tolist()
+    )
+    selected_rssd = int(
+        banks_list.loc[banks_list["label"] == selected_label, "rssd_id"].iloc[0]
+    )
+
+    hist = run_query(
+        """
+        SELECT report_date,
+               cet1_ratio * 100 AS cet1_pct,
+               tier1_leverage_ratio * 100 AS leverage_pct,
+               texas_ratio * 100 AS texas_pct,
+               npa_to_assets * 100 AS npa_pct,
+               uninsured_ratio * 100 AS uninsured_pct,
+               brokered_ratio * 100 AS brokered_pct,
+               z_hist_npl,
+               z_hist_delinq,
+               z_hist_uninsured_qoq,
+               z_hist_roa
+        FROM quarterly_metrics
+        WHERE rssd_id = ?
+        ORDER BY report_date ASC
+    """,
+        (selected_rssd,),
+    )
+
+    if not hist.empty:
+        chart_cols = [
+            "cet1_pct",
+            "leverage_pct",
+            "texas_pct",
+            "npa_pct",
+            "uninsured_pct",
+            "brokered_pct",
+            "z_hist_npl",
+            "z_hist_delinq",
+            "z_hist_uninsured_qoq",
+            "z_hist_roa",
+        ]
+        for col in chart_cols:
+            if col in hist.columns:
+                hist[col] = pd.to_numeric(hist[col], errors="coerce").astype("float64")
+
+        sla_palette_ratios = [
+            SLATE_BLUE,
+            STEEL_BLUE,
+            CHARCOAL,
+            MED_DARK_BLUE,
+            BLUE_GREY,
+        ]
+        sla_palette_z = [SLATE_BLUE, CHARCOAL, BLUE_GREY]
+
+        c1, c2 = st.columns(2)
+        with c1:
+            fig_ratios = px.line(
+                hist,
+                x="report_date",
+                y=[
+                    "cet1_pct",
+                    "leverage_pct",
+                    "texas_pct",
+                    "npa_pct",
+                    "uninsured_pct",
+                ],
+                markers=True,
+                color_discrete_sequence=PASTEL_PRIMARY_PALETTE,
+                title="Core Capital, Credit & Funding Ratios (%)",
+                labels={
+                    "value": "Percentage (%)",
+                    "report_date": "Quarter",
+                    "variable": "Metric",
+                },
+            )
+            st.plotly_chart(style_sla_chart(fig_ratios), use_container_width=True)
+
+        with c2:
+            fig_z = px.line(
+                hist,
+                x="report_date",
+                y=["z_hist_npl", "z_hist_delinq", "z_hist_uninsured_qoq"],
+                markers=True,
+                color_discrete_sequence=PASTEL_PRIMARY_PALETTE[:3],
+                title="Bank-Specific 12Q Rolling Z-Scores (Sudden Anomaly Detection)",
+                labels={
+                    "value": "Rolling Z-Score (SD)",
+                    "report_date": "Quarter",
+                    "variable": "Anomaly Metric",
+                },
+            )
+            fig_z.add_hline(
+                y=2.0,
+                line_dash="dash",
+                line_color=CHARCOAL,
+                annotation_text="+2.0 SD Alert",
+                annotation_font_color=MED_DARK_BLUE,
+            )
+            fig_z.add_hline(
+                y=-2.0,
+                line_dash="dot",
+                line_color=SLATE_BLUE,
+                annotation_text="-2.0 SD Alert",
+                annotation_font_color=MED_DARK_BLUE,
+            )
+            st.plotly_chart(style_sla_chart(fig_z), use_container_width=True)
+
+        with st.expander(
+            "Trajectory Chart Glossary & Early-Warning Signal Reference"
+        ):
+            st.markdown("""
+#### Left Chart: Core Capital, Credit & Funding Ratios (%)
+* **`cet1_pct` (CET1 Capital Ratio):** Core equity capital relative to risk-weighted assets. *Troubled Signal:* Sustained downward slope or approaching **< 7.0%**.
+* **`leverage_pct` (Tier 1 Leverage Ratio):** Tier 1 capital divided by average total assets (reported by all banks, including CBLR community banks without `cet1_pct`). *Troubled Signal:* **< 5.0%** (well-capitalized floor is 5.0%; CBLR election floor is 9.0%).
+* **`texas_pct` (Texas Ratio):** Troubled assets relative to tangible equity plus loan loss reserves. *Troubled Signal:* Rising above **50%** (critical distress above **100%**).
+* **`npa_pct` (NPA / Total Assets):** Total nonperforming loans and foreclosed real estate as a share of assets. *Troubled Signal:* Crossing above **2.0%**.
+* **`uninsured_pct` (Uninsured Deposits / Total Deposits):** Share of deposits exceeding the $250k FDIC insurance limit. *Troubled Signal:* Heavy concentration (**> 45%**) paired with falling capital or rising NPAs.
+
+---
+
+#### Right Chart: 12-Quarter Rolling Z-Scores (Sudden Anomaly Detection)
+* **`z_hist_npl` (12Q Rolling NPL Ratio Z-Score):** Measures sudden jumps in nonperforming loans vs. the bank's own 3-year trend. *Troubled Signal:* Crossing above **+2.0 SD** (dashed line).
+* **`z_hist_delinq` (12Q Rolling 30–89 Day Delinquency Z-Score):** Early-warning credit indicator that often spikes **1–2 quarters before** loans become nonaccrual (`z_hist_npl`). *Troubled Signal:* Crossing above **+2.0 SD**.
+* **`z_hist_uninsured_qoq` (12Q Rolling Uninsured Deposit Growth Z-Score):** Tracks abnormal quarterly swings in uninsured deposits. *Troubled Signal:* Dropping below **-2.0 SD** (dotted slate-blue line) signals sudden uninsured deposit flight/run pressure; spiking above **+2.0 SD** signals rapid hot-money inflows.
+""")
+
+# ==========================================
+# TAB 3: REGULATED STABLECOINS & DEPOSIT TOKENS
+# ==========================================
+with tab3:
+    st.markdown(
+        f'<div class="sla-section-title">{ICON_CHAIN}Regulated USD Stablecoins &amp; {ICON_DOLLAR}Bank-Issued Deposit Tokens</div>',
+        unsafe_allow_html=True,
+    )
+
+    with st.expander(
+        "Issuing Banks, Trust Charters & Token Directory (Click to Expand)"
+    ):
+        st.markdown("""
+#### 1. Regulated Payment Stablecoins (Public Blockchain Tokens)
+* **`USDC` (USD Coin):** Issued by **Circle** (National Trust Bank Charter applicant / state money transmitter & reserve custody at **BNY Mellon** and **BlackRock**).
+* **`RLUSD` (Ripple USD):** Issued by **Standard Custody & Trust Company, LLC** (New York State Limited Purpose Trust Charter regulated by **NYDFS**).
+* **`USDG` (Global Dollar):** Issued by **Paxos Trust Company** (National / NYDFS-regulated Trust Company).
+* **`PYUSD` (PayPal USD):** Issued by **Paxos Trust Company** on behalf of PayPal (**OCC / NYDFS** supervised trust charter).
+* **`USDP` (Pax Dollar):** Issued by **Paxos Trust Company** (**OCC / NYDFS** supervised trust charter).
+* **`SOFID` (SoFiUSD):** Issued by **SoFi Bank, N.A.** (Federally chartered National Bank regulated by the **OCC** and **Federal Reserve**).
+* **`USDTB` (Ethena USDtb):** Issued by **Anchorage Digital Bank, N.A.** (Federally chartered National Trust Bank regulated by the **OCC**).
+* **`USAT` (Tether USAT):** Issued by **Anchorage Digital Bank, N.A.** (Federally chartered National Trust Bank regulated by the **OCC**).
+* **`GUSD` (Gemini Dollar):** Issued by **Gemini Trust Company, LLC** (New York State Limited Purpose Trust Charter regulated by **NYDFS**).
+
+---
+
+#### 2. Bank-Issued Deposit Tokens & Digital-Rail Charters
+* **`EREBOR` (Erebor Bank, N.A. — Cert #59378):** Federally chartered National Bank (**OCC / FDIC**) focused on digital-asset and tokenized deposit settlement rails (sourced automatically from FFIEC Call Reports).
+* **`ANCHORAGE` (Anchorage Digital Bank, N.A. — Cert #59315):** Federally chartered National Trust Bank (**OCC**).
+* **`CUSTODIA` (Custodia Bank — Cert #59337):** Wyoming Special Purpose Depository Institution (**SPDI**).
+* **`CUBI-CBIT` (Customers Bank — Cert #34444):** State Member Bank (**Federal Reserve / PA**) operating the CBIT tokenized instant payment network.
+* **`JPMD` (JPM Coin / Kinexys Digital Payments):** Issued by **JPMorgan Chase Bank, N.A.** (**OCC / Federal Reserve**) on permissioned institutional ledgers (ingested via `deposit_tokens_manual.csv` when disclosed).
+""")
+
+    table_check = run_query(
+        "SELECT name FROM sqlite_master WHERE type='table' AND name='stablecoin_metrics'"
+    )
+    if table_check.empty:
+        st.info(
+            "No stablecoin_metrics table found yet. Run 2_build_database.py to populate it."
+        )
+    else:
+        st_df = run_query("SELECT * FROM stablecoin_metrics ORDER BY report_date ASC")
+        st_df["supply_billions"] = (
+            pd.to_numeric(st_df["circulating_balance"], errors="coerce") / 1e9
+        )
+
+        is_deposit_token = st_df["charter_type"].str.contains(
+            "Deposit Token", case=False, na=False
+        ) | st_df["symbol"].isin(["EREBOR", "ANCHORAGE", "CUSTODIA", "CUBI-CBIT", "JPMD", "CITI", "BNY"])
+        stablecoins_only = st_df[~is_deposit_token].copy()
+        deposit_tokens_only = st_df[is_deposit_token].copy()
+
+        bar_palette = [
+            SLATE_BLUE,
+            STEEL_BLUE,
+            CHARCOAL,
+            MED_DARK_BLUE,
+            BLUE_GREY,
+            "#5C85B5",
+            "#37474F",
+            "#607D8B",
+        ]
+
+        # ------------------------------------------
+        # SECTION A: REGULATED PAYMENT STABLECOINS
+        # ------------------------------------------
+        st.markdown(
+            f"### {ICON_DOLLAR}1. Regulated Payment Stablecoins (Trust & Bank Issuers)",
+            unsafe_allow_html=True,
+        )
+        if not stablecoins_only.empty:
+            latest_sc_date = stablecoins_only["report_date"].max()
+            latest_sc = stablecoins_only[
+                stablecoins_only["report_date"] == latest_sc_date
+            ].copy()
+
+            k1, k2, k3 = st.columns(3)
+            k1.metric(
+                f"Circulating Stablecoin Supply ({latest_sc_date})",
+                f"${latest_sc['circulating_balance'].sum() / 1e9:,.2f} B",
+            )
+            k2.metric(
+                "Quarterly Gross Issuances",
+                f"+${latest_sc['gross_issuances_qoq'].sum() / 1e9:,.2f} B",
+            )
+            k3.metric(
+                "Quarterly Gross Redemptions",
+                f"-${latest_sc['gross_redemptions_qoq'].sum() / 1e9:,.2f} B",
+            )
+
+            fig_sc = px.bar(
+                stablecoins_only,
+                x="report_date",
+                y="supply_billions",
+                color="symbol",
+                color_discrete_sequence=bar_palette,
+                title="Regulated Payment Stablecoins: Quarter-End Circulating Balance ($ Billions)",
+                labels={
+                    "supply_billions": "Circulating Supply ($B)",
+                    "report_date": "Quarter",
+                    "symbol": "Stablecoin",
+                },
+            )
+            st.plotly_chart(style_sla_chart(fig_sc), use_container_width=True)
+
+            disp_sc = latest_sc[[
+                "symbol",
+                "issuer",
+                "charter_type",
+                "regulator",
+                "circulating_balance",
+                "gross_issuances_qoq",
+                "gross_redemptions_qoq",
+                "balance_growth_qoq",
+                "balance_growth_yoy",
+            ]].copy()
+            disp_sc["Circulating ($B)"] = (disp_sc["circulating_balance"] / 1e9).round(2)
+            disp_sc["Issued QoQ ($B)"] = (disp_sc["gross_issuances_qoq"] / 1e9).round(2)
+            disp_sc["Redeemed QoQ ($B)"] = (disp_sc["gross_redemptions_qoq"] / 1e9).round(2)
+            disp_sc["QoQ Growth (%)"] = (disp_sc["balance_growth_qoq"] * 100).round(1)
+            disp_sc["YoY Growth (%)"] = (disp_sc["balance_growth_yoy"] * 100).round(1)
+
+            st.dataframe(
+                disp_sc[[
+                    "symbol",
+                    "issuer",
+                    "charter_type",
+                    "regulator",
+                    "Circulating ($B)",
+                    "Issued QoQ ($B)",
+                    "Redeemed QoQ ($B)",
+                    "QoQ Growth (%)",
+                    "YoY Growth (%)",
+                ]],
+                use_container_width=True,
+                hide_index=True,
+            )
+
+        st.divider()
+
+        # ------------------------------------------
+        # SECTION B: BANK-ISSUED DEPOSIT TOKENS
+        # ------------------------------------------
+        st.markdown(
+            f"### {ICON_CHAIN}2. Bank-Issued Deposit Tokens & Digital-Rail Charters",
+            unsafe_allow_html=True,
+        )
+        if deposit_tokens_only.empty:
+            st.info(
+                "No Deposit Token records loaded yet. Re-run `2_build_database.py` to pull FFIEC digital-rail bank charters or add `deposit_tokens_manual.csv`."
+            )
+        else:
+            latest_dt_date = deposit_tokens_only["report_date"].max()
+            latest_dt = deposit_tokens_only[
+                deposit_tokens_only["report_date"] == latest_dt_date
+            ].copy()
+
+            d1, d2, d3 = st.columns(3)
+            d1.metric(
+                f"Circulating Deposit Tokens ({latest_dt_date})",
+                f"${latest_dt['circulating_balance'].sum() / 1e9:,.2f} B",
+            )
+            d2.metric(
+                "Quarterly Gross Issuances",
+                f"+${latest_dt['gross_issuances_qoq'].sum() / 1e9:,.2f} B",
+            )
+            d3.metric(
+                "Quarterly Gross Redemptions",
+                f"-${latest_dt['gross_redemptions_qoq'].sum() / 1e9:,.2f} B",
+            )
+
+            fig_dt = px.bar(
+                deposit_tokens_only,
+                x="report_date",
+                y="supply_billions",
+                color="symbol",
+                color_discrete_sequence=bar_palette,
+                title="Bank Deposit Tokens & Digital-Rail Charters: Quarter-End Balance ($ Billions)",
+                labels={
+                    "supply_billions": "Circulating Balance ($B)",
+                    "report_date": "Quarter",
+                    "symbol": "Institution / Token",
+                },
+            )
+            st.plotly_chart(style_sla_chart(fig_dt), use_container_width=True)
+
+            disp_dt = latest_dt[[
+                "symbol",
+                "issuer",
+                "charter_type",
+                "regulator",
+                "circulating_balance",
+                "gross_issuances_qoq",
+                "gross_redemptions_qoq",
+                "balance_growth_qoq",
+                "balance_growth_yoy",
+            ]].copy()
+            disp_dt["Circulating ($B)"] = (disp_dt["circulating_balance"] / 1e9).round(2)
+            disp_dt["Issued QoQ ($B)"] = (disp_dt["gross_issuances_qoq"] / 1e9).round(2)
+            disp_dt["Redeemed QoQ ($B)"] = (disp_dt["gross_redemptions_qoq"] / 1e9).round(2)
+            disp_dt["QoQ Growth (%)"] = (disp_dt["balance_growth_qoq"] * 100).round(1)
+            disp_dt["YoY Growth (%)"] = (disp_dt["balance_growth_yoy"] * 100).round(1)
+
+            st.dataframe(
+                disp_dt[[
+                    "symbol",
+                    "issuer",
+                    "charter_type",
+                    "regulator",
+                    "Circulating ($B)",
+                    "Issued QoQ ($B)",
+                    "Redeemed QoQ ($B)",
+                    "QoQ Growth (%)",
+                    "YoY Growth (%)",
+                ]],
+                use_container_width=True,
+                hide_index=True,
+            )
