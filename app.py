@@ -157,6 +157,18 @@ st.markdown(
         font-weight: 500 !important;
     }}
 
+    /* Dropdown Popover Menu Items (Unselected = Near-White to match Selected) */
+    div[data-baseweb="popover"] ul[role="listbox"] li,
+    div[data-baseweb="popover"] ul[role="listbox"] li span,
+    div[data-baseweb="popover"] ul[role="listbox"] li div {{
+        color: #F8FAFC !important;
+        font-weight: 500 !important;
+    }}
+    div[data-baseweb="popover"] ul[role="listbox"] li:hover {{
+        background-color: {SLATE_BLUE} !important;
+        color: {WHITE} !important;
+    }}
+
     /* Slider Min/Max Tick & Value Text */
     div[data-testid="stTickBarMin"],
     div[data-testid="stTickBarMax"],
@@ -409,7 +421,88 @@ with tab1:
             "Median Texas Ratio", f"{watchlist_df['Texas Ratio (%)'].median():.1f}%"
         )
 
-    st.dataframe(watchlist_df, use_container_width=True, hide_index=True)
+    def style_threshold_cells(df):
+      """Applies soft yellow/orange for moderate warning thresholds and
+
+      soft red/red for severe thresholds from Section 1.
+      """
+      styles = pd.DataFrame("", index=df.index, columns=df.columns)
+
+      SEVERE = "background-color: #FEE2E2; color: #B91C1C; font-weight: 600;"
+      MODERATE = "background-color: #FEF3C7; color: #C2410C; font-weight: 600;"
+
+      # 1. CAMELS Z: > +1.50 Moderate, > +2.00 Severe
+      if "CAMELS Z" in df.columns:
+        v = pd.to_numeric(df["CAMELS Z"], errors="coerce")
+        styles.loc[v > 1.50, "CAMELS Z"] = MODERATE
+        styles.loc[v > 2.00, "CAMELS Z"] = SEVERE
+
+      # 2. 12Q NPL Z: > +2.00 SD Severe (single threshold in Section 1)
+      if "12Q NPL Z" in df.columns:
+        v = pd.to_numeric(df["12Q NPL Z"], errors="coerce")
+        styles.loc[v > 2.00, "12Q NPL Z"] = SEVERE
+
+      # 3. CET1 (%): < 7.0% Moderate (Conservation Buffer), < 4.5% Severe (Undercapitalized)
+      if "CET1 (%)" in df.columns:
+        v = pd.to_numeric(df["CET1 (%)"], errors="coerce")
+        styles.loc[v < 7.0, "CET1 (%)"] = MODERATE
+        styles.loc[v < 4.5, "CET1 (%)"] = SEVERE
+
+      # 4. Texas Ratio (%): > 50% Moderate, > 100% Severe
+      if "Texas Ratio (%)" in df.columns:
+        v = pd.to_numeric(df["Texas Ratio (%)"], errors="coerce")
+        styles.loc[v > 50.0, "Texas Ratio (%)"] = MODERATE
+        styles.loc[v > 100.0, "Texas Ratio (%)"] = SEVERE
+
+      # 5. NPA / Assets (%): > 2.0% Moderate, > 5.0% Severe
+      if "NPA / Assets (%)" in df.columns:
+        v = pd.to_numeric(df["NPA / Assets (%)"], errors="coerce")
+        styles.loc[v > 2.0, "NPA / Assets (%)"] = MODERATE
+        styles.loc[v > 5.0, "NPA / Assets (%)"] = SEVERE
+
+      # 6. Uninsured Dep (%): > 40% Moderate, > 50% Severe
+      if "Uninsured Dep (%)" in df.columns:
+        v = pd.to_numeric(df["Uninsured Dep (%)"], errors="coerce")
+        styles.loc[v > 40.0, "Uninsured Dep (%)"] = MODERATE
+        styles.loc[v > 50.0, "Uninsured Dep (%)"] = SEVERE
+
+      # 7. CRE / Cap (%): > 300% Severe (single supervisory trigger in Section 1)
+      if "CRE / Cap (%)" in df.columns:
+        v = pd.to_numeric(df["CRE / Cap (%)"], errors="coerce")
+        styles.loc[v > 300.0, "CRE / Cap (%)"] = SEVERE
+
+      # 8. Bank Z-Score: < 10.0 Severe (single threshold in Section 1)
+      if "Bank Z-Score" in df.columns:
+        v = pd.to_numeric(df["Bank Z-Score"], errors="coerce")
+        styles.loc[v < 10.0, "Bank Z-Score"] = SEVERE
+
+      # 9. Altman Z'': 1.10 - 2.60 Moderate (Grey Zone), < 1.10 Severe (Distress Zone)
+      if "Altman Z''" in df.columns:
+        v = pd.to_numeric(df["Altman Z''"], errors="coerce")
+        styles.loc[(v >= 1.10) & (v <= 2.60), "Altman Z''"] = MODERATE
+        styles.loc[v < 1.10, "Altman Z''"] = SEVERE
+
+      return styles
+
+    styled_watchlist = watchlist_df.style.apply(
+        style_threshold_cells, axis=None
+    ).format(
+        {
+            "Assets ($M)": "{:,.1f}",
+            "CET1 (%)": "{:.2f}",
+            "Texas Ratio (%)": "{:.1f}",
+            "NPA / Assets (%)": "{:.2f}",
+            "Uninsured Dep (%)": "{:.1f}",
+            "CRE / Cap (%)": "{:.0f}",
+            "Bank Z-Score": "{:.1f}",
+            "Altman Z''": "{:.2f}",
+            "12Q NPL Z": "{:.2f}",
+            "CAMELS Z": "{:.2f}",
+        },
+        na_rep="—",
+    )
+
+    st.dataframe(styled_watchlist, use_container_width=True, hide_index=True)
 
     with st.expander(
         "Metric Glossary, Troubled-Bank Red Flags & Screening Methodology"
