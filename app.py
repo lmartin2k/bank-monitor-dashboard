@@ -442,7 +442,7 @@ with tab1:
 # ==========================================
 with tab2:
     st.markdown(
-        f'<div class="sla-section-title">{ICON_GEAR}Single-Bank 12-Quarter Trajectory &amp; Rolling Anomaly Alerts</div>',
+        f'<div class="sla-section-title">{ICON_GEAR}Single-Bank 12-Quarter Trajectory &amp; Indicator Warning Thresholds</div>',
         unsafe_allow_html=True,
     )
 
@@ -459,16 +459,16 @@ with tab2:
     hist = run_query(
         """
         SELECT report_date,
+               composite_camels_z,
+               z_hist_npl,
                cet1_ratio * 100 AS cet1_pct,
                tier1_leverage_ratio * 100 AS leverage_pct,
                texas_ratio * 100 AS texas_pct,
                npa_to_assets * 100 AS npa_pct,
                uninsured_ratio * 100 AS uninsured_pct,
-               brokered_ratio * 100 AS brokered_pct,
-               z_hist_npl,
-               z_hist_delinq,
-               z_hist_uninsured_qoq,
-               z_hist_roa
+               cre_to_tier1_plus_acl * 100 AS cre_pct,
+               bank_z_score,
+               altman_z_prime
         FROM quarterly_metrics
         WHERE rssd_id = ?
         ORDER BY report_date ASC
@@ -478,30 +478,47 @@ with tab2:
 
     if not hist.empty:
         chart_cols = [
+            "composite_camels_z",
+            "z_hist_npl",
             "cet1_pct",
             "leverage_pct",
             "texas_pct",
             "npa_pct",
             "uninsured_pct",
-            "brokered_pct",
-            "z_hist_npl",
-            "z_hist_delinq",
-            "z_hist_uninsured_qoq",
-            "z_hist_roa",
+            "cre_pct",
+            "bank_z_score",
+            "altman_z_prime",
         ]
         for col in chart_cols:
             if col in hist.columns:
                 hist[col] = pd.to_numeric(hist[col], errors="coerce").astype("float64")
 
-        sla_palette_ratios = [
-            SLATE_BLUE,
-            STEEL_BLUE,
-            CHARCOAL,
-            MED_DARK_BLUE,
-            BLUE_GREY,
-        ]
-        sla_palette_z = [SLATE_BLUE, CHARCOAL, BLUE_GREY]
+        # Helper to render a single indicator chart with Warning Threshold lines
+        def render_indicator_chart(col_name, title, y_label, color_hex, thresholds):
+            if hist[col_name].dropna().empty:
+                st.info(f"**{title}:** Not reported by this institution (e.g., CBLR community bank exemption).")
+                return
+            fig = px.line(
+                hist,
+                x="report_date",
+                y=col_name,
+                markers=True,
+                color_discrete_sequence=[color_hex],
+                title=title,
+                labels={"report_date": "Quarter", col_name: y_label},
+            )
+            fig.update_traces(line=dict(width=3), marker=dict(size=7), showlegend=False)
+            for thresh_val, thresh_label, dash_style, line_col in thresholds:
+                fig.add_hline(
+                    y=thresh_val,
+                    line_dash=dash_style,
+                    line_color=line_col,
+                    annotation_text=thresh_label,
+                    annotation_font_color=MIDNIGHT_NAVY,
+                )
+            st.plotly_chart(style_sla_chart(fig), use_container_width=True)
 
+        # Row 1: Existing Multi-Ratio Chart (Left) + Indicator #1 CAMELS Z (Right)
         c1, c2 = st.columns(2)
         with c1:
             fig_ratios = px.line(
@@ -523,55 +540,124 @@ with tab2:
                     "variable": "Metric",
                 },
             )
+            fig_ratios.update_traces(line=dict(width=3), marker=dict(size=7))
             st.plotly_chart(style_sla_chart(fig_ratios), use_container_width=True)
 
         with c2:
-            fig_z = px.line(
-                hist,
-                x="report_date",
-                y=["z_hist_npl", "z_hist_delinq", "z_hist_uninsured_qoq"],
-                markers=True,
-                color_discrete_sequence=PASTEL_PRIMARY_PALETTE[:3],
-                title="Bank-Specific 12Q Rolling Z-Scores (Sudden Anomaly Detection)",
-                labels={
-                    "value": "Rolling Z-Score (SD)",
-                    "report_date": "Quarter",
-                    "variable": "Anomaly Metric",
-                },
+            render_indicator_chart(
+                "composite_camels_z",
+                "1. Composite CAMELS Z-Score",
+                "Composite Z-Score",
+                PASTEL_PRIMARY_PALETTE[0],
+                [
+                    (1.50, "+1.50 Severe Peer Outlier", "dash", SLATE_BLUE),
+                    (2.00, "+2.00 Acute Distress", "dot", CHARCOAL),
+                ],
             )
-            fig_z.add_hline(
-                y=2.0,
-                line_dash="dash",
-                line_color=CHARCOAL,
-                annotation_text="+2.0 SD Alert",
-                annotation_font_color=MED_DARK_BLUE,
-            )
-            fig_z.add_hline(
-                y=-2.0,
-                line_dash="dot",
-                line_color=SLATE_BLUE,
-                annotation_text="-2.0 SD Alert",
-                annotation_font_color=MED_DARK_BLUE,
-            )
-            st.plotly_chart(style_sla_chart(fig_z), use_container_width=True)
+
+        # Remaining 8 Section 1 Indicators in a 2-Column Grid
+        indicator_specs = [
+            (
+                "z_hist_npl",
+                "2. 12-Quarter Rolling NPL Z-Score",
+                "Rolling Z-Score (SD)",
+                PASTEL_PRIMARY_PALETTE[1],
+                [(2.00, "+2.00 SD Credit Break", "dash", CHARCOAL)],
+            ),
+            (
+                "cet1_pct",
+                "3. Common Equity Tier 1 (CET1) Ratio (%)",
+                "CET1 (%)",
+                PASTEL_PRIMARY_PALETTE[0],
+                [
+                    (7.0, "7.0% Conservation Buffer", "dash", SLATE_BLUE),
+                    (4.5, "4.5% Undercapitalized", "dot", CHARCOAL),
+                ],
+            ),
+            (
+                "texas_pct",
+                "4. Texas Ratio (%)",
+                "Texas Ratio (%)",
+                PASTEL_PRIMARY_PALETTE[1],
+                [
+                    (50.0, "50% Elevated Strain", "dash", SLATE_BLUE),
+                    (100.0, "100% High Failure Risk", "dot", CHARCOAL),
+                ],
+            ),
+            (
+                "npa_pct",
+                "5. Nonperforming Assets / Total Assets (%)",
+                "NPA / Assets (%)",
+                PASTEL_PRIMARY_PALETTE[2],
+                [
+                    (2.0, "2.0% Meaningful Stress", "dash", SLATE_BLUE),
+                    (5.0, "5.0% Severe Distress", "dot", CHARCOAL),
+                ],
+            ),
+            (
+                "uninsured_pct",
+                "6. Uninsured Deposit Ratio (%)",
+                "Uninsured Deposits (%)",
+                PASTEL_PRIMARY_PALETTE[4],
+                [
+                    (40.0, "40% Elevated Fragility", "dash", SLATE_BLUE),
+                    (50.0, "50% High Run Risk", "dot", CHARCOAL),
+                ],
+            ),
+            (
+                "cre_pct",
+                "7. Commercial Real Estate (CRE) Concentration (%)",
+                "CRE / (Tier 1 + ACL) (%)",
+                PASTEL_PRIMARY_PALETTE[3],
+                [(300.0, "300% Supervisory Guidance", "dash", CHARCOAL)],
+            ),
+            (
+                "bank_z_score",
+                "8. Bank Z-Score (Distance to Default)",
+                "Bank Z-Score",
+                PASTEL_PRIMARY_PALETTE[0],
+                [(10.0, "< 10.0 Thin Solvency Cushion", "dash", CHARCOAL)],
+            ),
+            (
+                "altman_z_prime",
+                "9. Modified Altman Z''-Score",
+                "Altman Z''-Score",
+                PASTEL_PRIMARY_PALETTE[2],
+                [
+                    (2.60, "2.60 Safe Zone Floor", "dash", SLATE_BLUE),
+                    (1.10, "1.10 Distress Zone", "dot", CHARCOAL),
+                ],
+            ),
+        ]
+
+        for i in range(0, len(indicator_specs), 2):
+            col_left, col_right = st.columns(2)
+            with col_left:
+                render_indicator_chart(*indicator_specs[i])
+            if i + 1 < len(indicator_specs):
+                with col_right:
+                    render_indicator_chart(*indicator_specs[i + 1])
 
         with st.expander(
-            "Trajectory Chart Glossary & Early-Warning Signal Reference"
+            "Trajectory Charts Glossary & Section 1 Warning Threshold Reference"
         ):
             st.markdown("""
-#### Left Chart: Core Capital, Credit & Funding Ratios (%)
-* **`cet1_pct` (CET1 Capital Ratio):** Core equity capital relative to risk-weighted assets. *Troubled Signal:* Sustained downward slope or approaching **< 7.0%**.
-* **`leverage_pct` (Tier 1 Leverage Ratio):** Tier 1 capital divided by average total assets (reported by all banks, including CBLR community banks without `cet1_pct`). *Troubled Signal:* **< 5.0%** (well-capitalized floor is 5.0%; CBLR election floor is 9.0%).
-* **`texas_pct` (Texas Ratio):** Troubled assets relative to tangible equity plus loan loss reserves. *Troubled Signal:* Rising above **50%** (critical distress above **100%**).
-* **`npa_pct` (NPA / Total Assets):** Total nonperforming loans and foreclosed real estate as a share of assets. *Troubled Signal:* Crossing above **2.0%**.
-* **`uninsured_pct` (Uninsured Deposits / Total Deposits):** Share of deposits exceeding the $250k FDIC insurance limit. *Troubled Signal:* Heavy concentration (**> 45%**) paired with falling capital or rising NPAs.
+#### Top-Left Chart: Core Capital, Credit & Funding Ratios (%)
+* **`cet1_pct` / `leverage_pct`:** Core equity capital ratios (`leverage_pct` displays Tier 1 Leverage for CBLR community banks that do not report `cet1_pct`).
+* **`texas_pct` / `npa_pct` / `uninsured_pct`:** Combined overview of asset-quality pressure and uninsured deposit reliance.
 
 ---
 
-#### Right Chart: 12-Quarter Rolling Z-Scores (Sudden Anomaly Detection)
-* **`z_hist_npl` (12Q Rolling NPL Ratio Z-Score):** Measures sudden jumps in nonperforming loans vs. the bank's own 3-year trend. *Troubled Signal:* Crossing above **+2.0 SD** (dashed line).
-* **`z_hist_delinq` (12Q Rolling 30–89 Day Delinquency Z-Score):** Early-warning credit indicator that often spikes **1–2 quarters before** loans become nonaccrual (`z_hist_npl`). *Troubled Signal:* Crossing above **+2.0 SD**.
-* **`z_hist_uninsured_qoq` (12Q Rolling Uninsured Deposit Growth Z-Score):** Tracks abnormal quarterly swings in uninsured deposits. *Troubled Signal:* Dropping below **-2.0 SD** (dotted slate-blue line) signals sudden uninsured deposit flight/run pressure; spiking above **+2.0 SD** signals rapid hot-money inflows.
+#### Individual Indicator Charts (Section 1 Thresholds)
+1. **Composite CAMELS Z-Score:** Warning at **> +1.50** (severe peer outlier) and **> +2.00** (acute multi-pillar distress).
+2. **12Q Rolling NPL Z-Score:** Warning at **> +2.00 SD** above the bank's own 3-year nonperforming loan baseline.
+3. **CET1 Capital Ratio (%):** Warning below **7.0%** (Basel III conservation buffer) and **4.5%** (Prompt Corrective Action undercapitalized floor).
+4. **Texas Ratio (%):** Warning above **50%** (elevated strain) and **100%** (troubled assets exceed tangible equity plus reserves).
+5. **NPA / Total Assets (%):** Warning above **2.0%** (meaningful stress) and **5.0%** (severe balance-sheet distress).
+6. **Uninsured Deposit Ratio (%):** Warning above **40%–50%** (elevated run vulnerability).
+7. **CRE Concentration (%):** Warning above **300%** of `(Tier 1 Capital + ACL)` under federal interagency CRE guidance.
+8. **Bank Z-Score:** Warning below **10.0** (lower values indicate fewer standard deviations of ROA drop needed to wipe out equity).
+9. **Modified Altman Z''-Score:** **< 1.10** = Distress Zone; **1.10–2.60** = Grey Zone; **> 2.60** = Safe Zone.
 """)
 
 # ==========================================
