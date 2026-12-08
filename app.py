@@ -492,14 +492,21 @@ with tab1:
         )
 
     def style_threshold_cells(df):
-      """Applies soft yellow/orange for moderate warning thresholds and
+        # Match non-breached cells to the KPI summary cards (#F4F7FA bg + #1A1A1A dark charcoal text)
+        NORMAL = (
+            "background-color: #F4F7FA; color: #1A1A1A; font-family: 'Inter',"
+            " sans-serif; font-weight: 600;"
+        )
+        SEVERE = (
+            "background-color: #FEE2E2; color: #B91C1C; font-family: 'Inter',"
+            " sans-serif; font-weight: 700;"
+        )
+        MODERATE = (
+            "background-color: #FEF3C7; color: #C2410C; font-family: 'Inter',"
+            " sans-serif; font-weight: 700;"
+        )
 
-      soft red/red for severe thresholds from Section 1.
-      """
-      styles = pd.DataFrame("", index=df.index, columns=df.columns)
-
-      SEVERE = "background-color: #FEE2E2; color: #B91C1C; font-weight: 600;"
-      MODERATE = "background-color: #FEF3C7; color: #C2410C; font-weight: 600;"
+        styles = pd.DataFrame(NORMAL, index=df.index, columns=df.columns)
 
       # 1. CAMELS Z: > +1.50 Moderate, > +2.00 Severe
       if "CAMELS Z" in df.columns:
