@@ -175,6 +175,38 @@ st.markdown(
         background-color: #F8FAFC !important;
     }}
 
+    /* Min Total Assets ($ Millions) Number Input — All Inner Wrappers & Step Buttons */
+    div[data-testid="stNumberInput"] div[data-baseweb="input"],
+    div[data-testid="stNumberInput"] div[data-baseweb="input"] > div,
+    div[data-testid="stNumberInput"] div[data-baseweb="base-input"],
+    div[data-testid="stNumberInput"] div[data-baseweb="base-input"] > div,
+    div[data-testid="stNumberInput"] input {{
+        background-color: #FFFFFF !important;
+        color: #1A1A1A !important;
+        -webkit-text-fill-color: #1A1A1A !important;
+        font-family: 'Inter', sans-serif !important;
+        font-weight: 500 !important;
+    }}
+    div[data-testid="stNumberInput"] div[data-baseweb="input"] {{
+        border: 1.5px solid #94A3B8 !important;
+        border-radius: 5px !important;
+    }}
+    div[data-testid="stNumberInput"] div[data-baseweb="input"]:hover,
+    div[data-testid="stNumberInput"] div[data-baseweb="input"]:focus-within {{
+        border-color: #1E3A5F !important;
+    }}
+    div[data-testid="stNumberInput"] button,
+    div[data-testid="stNumberInputStepDown"],
+    div[data-testid="stNumberInputStepUp"] {{
+        background-color: #F8FAFC !important;
+        color: #1A1A1A !important;
+        border-color: #CBD5E1 !important;
+    }}
+    div[data-testid="stNumberInput"] button svg {{
+        fill: #1A1A1A !important;
+        color: #1A1A1A !important;
+    }}
+
     /* Open Dropdown Menu Portal (Force White Surface & Dark Charcoal Text) */
     div[data-baseweb="popover"],
     div[data-baseweb="popover"] > div,
