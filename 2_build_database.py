@@ -1,10 +1,14 @@
 import glob
 import os
 import sqlite3
+import json
 import time
 import numpy as np
 import pandas as pd
 import requests
+
+from pathlib import Path
+BHC_DIR = Path("raw_data") / "bhc_data"
 
 DB_PATH = "call_reports.db"
 
@@ -132,6 +136,54 @@ def build_call_report_data():
         )
         df["uninsured_deposits"] = direct_unins.fillna(est_unins)
         df["insured_deposits"] = (df["total_deposits"] - df["uninsured_deposits"]).clip(lower=0.0)
+        
+        # 1. Parent Holding Company RSSD ID & Address fields on banks/por_df
+        if "RSSD9364" in df.columns:
+          col_9364 = (
+              df["RSSD9364"].iloc[:, 0]
+              if isinstance(df["RSSD9364"], pd.DataFrame)
+              else df["RSSD9364"]
+          )
+          df["parent_rssd_id"] = pd.to_numeric(col_9364, errors="coerce")
+        else:
+          df["parent_rssd_id"] = np.nan
+
+        df["street_address"] = (
+            por["Financial Institution Street Address"].values
+            if "Financial Institution Street Address" in por.columns
+            and len(por) == len(df)
+            else np.nan
+        )
+        df["zip_code"] = (
+            por["Financial Institution Zip Code"].astype(str).str[:5].values
+            if "Financial Institution Zip Code" in por.columns
+            and len(por) == len(df)
+            else np.nan
+        )
+
+        # 2. Additional Balance Sheet & Thematic Portfolio Metrics (Sub-Tabs 1, 5, 6)
+        df["total_liabilities"] = get_col(df, "RCFD2948", "RCON2948")
+        df["total_equity"] = get_col(df, "RCFD3210", "RCON3210")
+        df["ndfi_loans"] = get_col(df, "RCFDJ454", "RCONJ454")
+        df["afs_unrealized_gl"] = get_col(df, "RCFD1773", "RCON1773") - get_col(
+            df, "RCFD1772", "RCON1772"
+        )
+        df["htm_unrealized_gl"] = get_col(df, "RCFD1754", "RCON1754") - get_col(
+            df, "RCFD1771", "RCON1771"
+        )
+        df["res_1_4_mortgages"] = (
+            get_col(df, "RCON1797", "RCON1797")
+            + get_col(df, "RCON5367", "RCON5367")
+            + get_col(df, "RCON5368", "RCON5368")
+        )
+        df["rmbs_securities"] = (
+            get_col(df, "RCFDG300", "RCONG300")
+            + get_col(df, "RCFDG304", "RCONG304")
+            + get_col(df, "RCFDG308", "RCONG308")
+            + get_col(df, "RCFDG312", "RCONG312")
+            + get_col(df, "RCFDG316", "RCONG316")
+            + get_col(df, "RCFDG320", "RCONG320")
+        )
 
         # Credit Quality & CRE (RC-C & RC-N)
         df["total_loans"] = get_col(df, "RCFD2122", "RCON2122")
@@ -152,20 +204,52 @@ def build_call_report_data():
         ann_factor = 12.0 / month_num if month_num in (3, 6, 9, 12) else 1.0
         df["net_income_ann"] = get_col(df, "RIAD4340", "RIAD4340") * ann_factor
         df["pretax_op_inc_ann"] = get_col(df, "RIAD4301", "RIAD4301") * ann_factor
-        df["net_interest_inc_ann"] = get_col(df, "RIAD4074", "RIAD4074") * ann_factor
+        df["net_interest_inc_ann"] = (
+            get_col(df, "RIAD4074", "RIAD4074") * ann_factor
+        )
         df["net_charge_offs_ann"] = (
-            get_col(df, "RIAD4635", "RIAD4635") - get_col(df, "RIAD4605", "RIAD4605")
+            get_col(df, "RIAD4635", "RIAD4635")
+            - get_col(df, "RIAD4605", "RIAD4605")
         ) * ann_factor
 
         keep_cols = [
-            "rssd_id", "cert_number", "bank_name", "state", "report_date",
-            "total_assets", "total_liabilities", "total_equity", "retained_earnings",
-            "tier1_capital", "cet1_capital", "total_rwa",
-            "cash_and_due", "total_securities", "total_deposits", "brokered_deposits",
-            "uninsured_deposits", "insured_deposits",
-            "total_loans", "cre_loans", "past_due_30_89", "past_due_90_plus",
-            "nonaccrual_loans", "oreo", "acl_loans",
-            "net_income_ann", "pretax_op_inc_ann", "net_interest_inc_ann", "net_charge_offs_ann",
+            "rssd_id",
+            "cert_number",
+            "parent_rssd_id",
+            "bank_name",
+            "street_address",
+            "state",
+            "zip_code",
+            "report_date",
+            "total_assets",
+            "total_liabilities",
+            "total_equity",
+            "retained_earnings",
+            "tier1_capital",
+            "cet1_capital",
+            "total_rwa",
+            "cash_and_due",
+            "total_securities",
+            "total_deposits",
+            "brokered_deposits",
+            "uninsured_deposits",
+            "insured_deposits",
+            "ndfi_loans",
+            "afs_unrealized_gl",
+            "htm_unrealized_gl",
+            "res_1_4_mortgages",
+            "rmbs_securities",
+            "total_loans",
+            "cre_loans",
+            "past_due_30_89",
+            "past_due_90_plus",
+            "nonaccrual_loans",
+            "oreo",
+            "acl_loans",
+            "net_income_ann",
+            "pretax_op_inc_ann",
+            "net_interest_inc_ann",
+            "net_charge_offs_ann",
         ]
         all_quarters.append(df[keep_cols])
 
@@ -450,36 +534,331 @@ def fetch_stablecoin_history(call_report_df):
     )
     return st_df
 
+# ============================================================
+# PART 3A: Add build_holding_companies_table()
+# ============================================================
+def build_holding_companies_table(bhc_ids_from_calls):
+  records = {}
+  for pid in bhc_ids_from_calls:
+    if pd.notna(pid) and int(pid) > 0:
+      records[int(pid)] = {
+          "parent_rssd_id": int(pid),
+          "bhc_name": None,
+          "bhc_street": None,
+          "bhc_city": None,
+          "bhc_state": None,
+          "bhc_zip": None,
+          "entity_type": None,
+          "lei": None,
+          "permco": None,
+          "ticker": None,
+          "sec_cik": None,
+      }
+  if not records:
+    return pd.DataFrame()
+
+  # 1. Enrich from FFIEC NIC Attributes CSVs (LEI, Headquarters, Entity Type)
+  for csv_file in sorted(BHC_DIR.glob("*ATTRIBUTES*.*")):
+    nic = pd.read_csv(csv_file, low_memory=False)
+    nic.columns = [c.strip().upper().lstrip("#") for c in nic.columns]
+    if "ID_RSSD" not in nic.columns:
+      continue
+    nic["ID_RSSD"] = pd.to_numeric(nic["ID_RSSD"], errors="coerce")
+    for _, row in nic[nic["ID_RSSD"].isin(records.keys())].iterrows():
+      pid = int(row["ID_RSSD"])
+      records[pid]["bhc_name"] = row.get("NM_LGL") or records[pid]["bhc_name"]
+      records[pid]["bhc_street"] = row.get("STREET_LINE1")
+      records[pid]["bhc_city"] = row.get("CITY")
+      records[pid]["bhc_state"] = row.get("STATE_ABBR_NM")
+      records[pid]["bhc_zip"] = (
+          str(row.get("ZIP_CD", "")).strip()[:5]
+          if pd.notna(row.get("ZIP_CD"))
+          else None
+      )
+      records[pid]["entity_type"] = row.get("ENTITY_TYPE")
+      lei_val = str(row.get("ID_LEI", "")).strip()
+      if len(lei_val) == 20 and lei_val != "0" * 20:
+        records[pid]["lei"] = lei_val
+
+  bhc_df = pd.DataFrame(list(records.values()))
+
+  # 2. Enrich PERMCO from NY Fed CRSP-FRB Link
+  nyfed_file = BHC_DIR / "crsp_frb_link.csv"
+  if nyfed_file.exists():
+    link = pd.read_csv(nyfed_file, low_memory=False)
+    link.columns = [c.strip().lower() for c in link.columns]
+    if "entity" in link.columns and "permco" in link.columns:
+      link["entity"] = pd.to_numeric(link["entity"], errors="coerce")
+      link = link.sort_values("dt_end", ascending=False).drop_duplicates(
+          "entity"
+      )
+      bhc_df["permco"] = bhc_df["parent_rssd_id"].map(
+          dict(zip(link["entity"], link["permco"]))
+      )
+
+  # 3. Enrich Ticker & 10-digit SEC CIK from SEC EDGAR JSON
+  sec_file = BHC_DIR / "sec_company_tickers.json"
+  if sec_file.exists():
+    sec_raw = json.loads(sec_file.read_text(encoding="utf-8"))
+    sec_lookup = {}
+    for item in sec_raw.values():
+      clean_title = (
+          str(item.get("title", ""))
+          .upper()
+          .replace(",", "")
+          .replace(".", "")
+          .replace(" CORP", "")
+          .replace(" CORPORATION", "")
+          .replace(" INC", "")
+          .replace(" & CO", "")
+          .strip()
+      )
+      sec_lookup[clean_title] = (
+          item.get("ticker"),
+          str(item.get("cik_str", "")).zfill(10),
+      )
+
+    for idx, row in bhc_df.iterrows():
+      if pd.notna(row["bhc_name"]):
+        clean_bhc = (
+            str(row["bhc_name"])
+            .upper()
+            .replace(",", "")
+            .replace(".", "")
+            .replace(" CORP", "")
+            .replace(" CORPORATION", "")
+            .replace(" INC", "")
+            .replace(" & CO", "")
+            .strip()
+        )
+        if clean_bhc in sec_lookup:
+          bhc_df.at[idx, "ticker"], bhc_df.at[idx, "sec_cik"] = sec_lookup[
+              clean_bhc
+          ]
+
+  return bhc_df
 
 # ============================================================
-# PART 3: WRITE ALL TABLES TO SQLITE
+# PART 3B: Add build_bhc_quarterly_metrics()
+# ============================================================
+def _s(df, *cols):
+  for c in cols:
+    if c in df.columns:
+      s = df[c].iloc[:, 0] if isinstance(df[c], pd.DataFrame) else df[c]
+      return pd.to_numeric(s, errors="coerce")
+  return pd.Series(np.nan, index=df.index, dtype="float64")
+
+
+def build_bhc_quarterly_metrics():
+  import zipfile
+
+  for zf_path in sorted(BHC_DIR.glob("*.ZIP")) + sorted(BHC_DIR.glob("*.zip")):
+    name_up = zf_path.stem.upper()
+    target_dir = (
+        (BHC_DIR / name_up.replace("BHCF", ""))
+        if name_up.startswith("BHCF")
+        else BHC_DIR
+    )
+    if target_dir == BHC_DIR or not target_dir.exists():
+      target_dir.mkdir(parents=True, exist_ok=True)
+      with zipfile.ZipFile(zf_path, "r") as zf:
+        zf.extractall(target_dir)
+    
+  frames = []
+  for q_dir in sorted(BHC_DIR.glob("20*")):
+    q = q_dir.name
+    rdate = f"{q[:4]}-{q[4:6]}-{q[6:8]}"
+    files = list(q_dir.glob("*.txt")) + list(q_dir.glob("*.TXT"))
+    if not files:
+      continue
+
+    with open(files[0], "r", encoding="latin1", errors="ignore") as fh:
+      first_line = fh.readline()
+    delim = "^" if "^" in first_line else ("\t" if "\t" in first_line else ",")
+    raw = pd.read_csv(
+        files[0],
+        sep=delim,
+        encoding="latin1",
+        quoting=3,
+        on_bad_lines="skip",
+        low_memory=False,
+    )    
+
+    raw.columns = [str(c).strip().upper() for c in raw.columns]
+    if "RSSD9001" not in raw.columns:
+      continue
+
+    df = pd.DataFrame()
+    df["parent_rssd_id"] = pd.to_numeric(raw["RSSD9001"], errors="coerce")
+    df["report_date"] = rdate
+    df["total_assets"] = _s(raw, "BHCK2170")
+    df["total_liabilities"] = _s(raw, "BHCK2948")
+    df["total_equity"] = _s(raw, "BHCK3210")
+    df["total_deposits"] = _s(raw, "BHDM6631", "BHDM6636")
+    df["total_loans"] = _s(raw, "BHCKB528", "BHCK2122")
+    df["cet1_ratio"] = _s(raw, "BHCAP859") / _s(raw, "BHCAA223").replace(
+        0, np.nan
+    )
+    df["tier1_leverage_ratio"] = _s(raw, "BHCAA224") / 100.0
+
+    nonacc = _s(raw, "BHCK1403", "BHCK5525").fillna(0)
+    pd90 = _s(raw, "BHCK1407", "BHCK5526").fillna(0)
+    oreo = _s(raw, "BHCK2150").fillna(0)
+    acl = _s(raw, "BHCK3123").fillna(0)
+    tang_eq = df["total_equity"] - _s(raw, "BHCK2143", "BHCK3163").fillna(0)
+
+    npa = nonacc + pd90 + oreo
+    df["npa_to_assets"] = npa / df["total_assets"].replace(0, np.nan)
+    df["npl_ratio"] = (nonacc + pd90) / df["total_loans"].replace(0, np.nan)
+    df["texas_ratio"] = npa / (tang_eq + acl).replace(0, np.nan)
+    df["ytd_ni"] = _s(raw, "BHCK4340")
+    df["ytd_pretax"] = _s(raw, "BHCK4301")
+    df["retained_earnings_to_assets"] = _s(raw, "BHCK3632") / df[
+        "total_assets"
+    ].replace(0, np.nan)
+    df["equity_to_assets"] = df["total_equity"] / df["total_assets"].replace(
+        0, np.nan
+    )
+
+    cash_afs = (
+        _s(raw, "BHCK0081").fillna(0)
+        + _s(raw, "BHCK0071").fillna(0)
+        + _s(raw, "BHCK1773").fillna(0)
+    )
+    df["liquid_assets_ratio"] = cash_afs / df["total_assets"].replace(0, np.nan)
+    cre = (
+        _s(raw, "BHCKF158").fillna(0)
+        + _s(raw, "BHCKF159").fillna(0)
+        + _s(raw, "BHDM1460").fillna(0)
+        + _s(raw, "BHCKF161").fillna(0)
+    )
+    df["cre_to_tier1_plus_acl"] = cre / (_s(raw, "BHCA8274") + acl).replace(
+        0, np.nan
+    )
+    df["ndfi_loans"] = _s(raw, "BHCKJ454")
+    df["afs_unrealized_gl"] = _s(raw, "BHCK1773") - _s(raw, "BHCK1772")
+    df["htm_unrealized_gl"] = _s(raw, "BHCK1754") - _s(raw, "BHCK1771")
+    df["res_1_4_mortgages"] = (
+        _s(raw, "BHDM1797").fillna(0)
+        + _s(raw, "BHDM5367").fillna(0)
+        + _s(raw, "BHDM5368").fillna(0)
+    )
+    df["rmbs_securities"] = (
+        _s(raw, "BHCKG300").fillna(0)
+        + _s(raw, "BHCKG304").fillna(0)
+        + _s(raw, "BHCKG308").fillna(0)
+        + _s(raw, "BHCKG312").fillna(0)
+        + _s(raw, "BHCKG316").fillna(0)
+        + _s(raw, "BHCKG320").fillna(0)
+    )
+    frames.append(df.dropna(subset=["parent_rssd_id"]))
+
+  if not frames:
+    return pd.DataFrame()
+
+  bhc = pd.concat(frames, ignore_index=True).sort_values(
+      ["parent_rssd_id", "report_date"]
+  )
+  bhc["year"] = bhc["report_date"].str[:4]
+  bhc["q_ni"] = (
+      bhc.groupby(["parent_rssd_id", "year"])["ytd_ni"]
+      .diff()
+      .fillna(bhc["ytd_ni"])
+  )
+  bhc["roa"] = (bhc["q_ni"] * 4.0) / bhc["total_assets"].replace(0, np.nan)
+  roa_std = (
+      bhc.groupby("parent_rssd_id")["roa"]
+      .transform(lambda s: s.rolling(8, min_periods=4).std())
+      .clip(lower=0.001)
+  )
+  bhc["bank_z_score"] = (bhc["roa"] + bhc["equity_to_assets"]) / roa_std
+  bhc.drop(columns=["year", "ytd_ni", "ytd_pretax"], inplace=True)
+  return bhc
+
+# ============================================================
+# PART 3C: WRITE ALL TABLES TO SQLITE
 # ============================================================
 if __name__ == "__main__":
-    full_df = build_call_report_data()
-    if full_df.empty:
-        raise SystemExit("No Call Report data processed. Check raw_data/ folder.")
+  full_df = build_call_report_data()
+  if full_df.empty:
+    raise SystemExit("No Call Report data processed. Check raw_data/ folder.")
 
-    stablecoin_df = fetch_stablecoin_history(full_df)
+  stablecoin_df = fetch_stablecoin_history(full_df)
 
-    banks_table = (
-        full_df[["rssd_id", "cert_number", "bank_name", "state"]]
-        .drop_duplicates("rssd_id")
-        .sort_values("bank_name")
+  banks_table = (
+      full_df.sort_values("report_date")
+      .groupby("rssd_id", as_index=False)
+      .last()[[
+          "rssd_id",
+          "cert_number",
+          "parent_rssd_id",
+          "bank_name",
+          "street_address",
+          "state",
+          "zip_code",
+      ]]
+      .sort_values("bank_name")
+  )
+  metrics_table = full_df.drop(
+      columns=[
+          "cert_number",
+          "parent_rssd_id",
+          "bank_name",
+          "street_address",
+          "state",
+          "zip_code",
+      ]
+  )
+
+  bhc_ids = full_df["parent_rssd_id"].dropna().unique()
+  bhc_master_df = build_holding_companies_table(bhc_ids)
+  bhc_metrics_df = build_bhc_quarterly_metrics()
+
+  with sqlite3.connect(DB_PATH) as conn:
+    banks_table.to_sql("banks", conn, if_exists="replace", index=False)
+    metrics_table.to_sql(
+        "quarterly_metrics", conn, if_exists="replace", index=False
     )
-    metrics_table = full_df.drop(columns=["cert_number", "bank_name", "state"])
+    conn.execute(
+        "CREATE INDEX idx_metrics_rssd_date ON quarterly_metrics(rssd_id,"
+        " report_date);"
+    )
+    conn.execute(
+        "CREATE INDEX idx_metrics_date_camels ON"
+        " quarterly_metrics(report_date, composite_camels_z);"
+    )
+    conn.execute(
+        "CREATE INDEX idx_metrics_date_hist_npl ON"
+        " quarterly_metrics(report_date, z_hist_npl);"
+    )
 
-    with sqlite3.connect(DB_PATH) as conn:
-        banks_table.to_sql("banks", conn, if_exists="replace", index=False)
-        metrics_table.to_sql("quarterly_metrics", conn, if_exists="replace", index=False)
-        conn.execute("CREATE INDEX idx_metrics_rssd_date ON quarterly_metrics(rssd_id, report_date);")
-        conn.execute("CREATE INDEX idx_metrics_date_camels ON quarterly_metrics(report_date, composite_camels_z);")
-        conn.execute("CREATE INDEX idx_metrics_date_hist_npl ON quarterly_metrics(report_date, z_hist_npl);")
+    if not stablecoin_df.empty:
+      stablecoin_df.to_sql(
+          "stablecoin_metrics", conn, if_exists="replace", index=False
+      )
+      conn.execute(
+          "CREATE INDEX idx_stable_symbol_date ON stablecoin_metrics(symbol,"
+          " report_date);"
+      )
 
-        if not stablecoin_df.empty:
-            stablecoin_df.to_sql("stablecoin_metrics", conn, if_exists="replace", index=False)
-            conn.execute("CREATE INDEX idx_stable_symbol_date ON stablecoin_metrics(symbol, report_date);")
+    if not bhc_master_df.empty:
+      bhc_master_df.to_sql(
+          "holding_companies", conn, if_exists="replace", index=False
+      )
+      conn.execute(
+          "CREATE INDEX idx_bhc_pk ON holding_companies(parent_rssd_id);"
+      )
 
-        conn.execute("VACUUM;")
-        conn.execute("ANALYZE;")
+    if not bhc_metrics_df.empty:
+      bhc_metrics_df.to_sql(
+          "bhc_quarterly_metrics", conn, if_exists="replace", index=False
+      )
+      conn.execute(
+          "CREATE INDEX idx_bhc_metrics ON"
+          " bhc_quarterly_metrics(parent_rssd_id, report_date);"
+      )
 
-    print(f"Database build complete! Saved to {DB_PATH}")
+    conn.execute("VACUUM;")
+    conn.execute("ANALYZE;")
+
+  print(f"Database build complete! Saved to {DB_PATH}")

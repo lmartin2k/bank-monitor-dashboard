@@ -144,29 +144,45 @@ st.markdown(
         font-size: 0.88rem !important;
     }}
 
-    /* Input Boxes & Dropdown Text */
+    /* Input & Select Boxes (Crisp White + Slate Blue Focus) */
     div[data-baseweb="select"] > div,
     div[data-baseweb="input"] > div {{
-        background-color: {WHITE} !important;
-        color: {CHARCOAL} !important;
-        border-color: {BLUE_GREY} !important;
+        background-color: #FFFFFF !important;
+        color: #1A1A1A !important;
+        border: 1.5px solid #94A3B8 !important;
+        border-radius: 5px !important;
+        transition: border-color 0.15s ease, background-color 0.15s ease;
+    }}
+    div[data-baseweb="select"] > div:hover,
+    div[data-baseweb="input"] > div:hover {{
+        background-color: #F8FAFC !important;
+        border-color: #1E3A5F !important;
     }}
     div[data-baseweb="select"] span,
+    div[data-baseweb="select"] div,
     input {{
-        color: {CHARCOAL} !important;
+        color: #1A1A1A !important;
+        font-family: 'Inter', sans-serif !important;
         font-weight: 500 !important;
     }}
 
-    /* Dropdown Popover Menu Items (Unselected = Near-White to match Selected) */
+    /* Open Dropdown Menu List (White Surface, Charcoal Text, Ice-Blue Hover) */
+    div[data-baseweb="popover"] ul[role="listbox"] {{
+        background-color: #FFFFFF !important;
+        border: 1px solid #94A3B8 !important;
+    }}
     div[data-baseweb="popover"] ul[role="listbox"] li,
     div[data-baseweb="popover"] ul[role="listbox"] li span,
     div[data-baseweb="popover"] ul[role="listbox"] li div {{
-        color: #F8FAFC !important;
+        background-color: #FFFFFF !important;
+        color: #1A1A1A !important;
         font-weight: 500 !important;
     }}
-    div[data-baseweb="popover"] ul[role="listbox"] li:hover {{
-        background-color: {SLATE_BLUE} !important;
-        color: {WHITE} !important;
+    div[data-baseweb="popover"] ul[role="listbox"] li:hover,
+    div[data-baseweb="popover"] ul[role="listbox"] li[aria-selected="true"] {{
+        background-color: #EBF1F6 !important;
+        color: #1E3A5F !important;
+        font-weight: 600 !important;
     }}
 
     /* Slider Min/Max Tick & Value Text */
@@ -534,224 +550,458 @@ with tab1:
 # TAB 2: SINGLE-BANK 12Q HISTORICAL TRAJECTORY
 # ==========================================
 with tab2:
-    st.markdown(
-        f'<div class="sla-section-title">{ICON_GEAR}Single-Bank 12-Quarter Trajectory &amp; Indicator Warning Thresholds</div>',
-        unsafe_allow_html=True,
-    )
+  st.markdown(
+      f'<div class="sla-section-title">{ICON_GEAR}Single-Bank 12-Quarter'
+      " Trajectory &amp; Thematic Risk Portfolios</div>",
+      unsafe_allow_html=True,
+  )
 
-    banks_list = run_query(
-        "SELECT rssd_id, bank_name || ' (' || state || ' - Cert #' || COALESCE(cert_number, 'N/A') || ')' AS label FROM banks ORDER BY bank_name"
-    )
-    selected_label = st.selectbox(
-        "Search & Select Bank", banks_list["label"].tolist()
-    )
-    selected_rssd = int(
-        banks_list.loc[banks_list["label"] == selected_label, "rssd_id"].iloc[0]
-    )
+  banks_list = run_query(
+      "SELECT rssd_id, parent_rssd_id, bank_name, street_address, state,"
+      " zip_code, cert_number, bank_name || ' (' || state || ' - Cert #' ||"
+      " COALESCE(CAST(CAST(cert_number AS INTEGER) AS TEXT), 'N/A') || ')' AS"
+      " label FROM banks ORDER BY bank_name"
+  )
+  labels = banks_list["label"].tolist()
 
-    hist = run_query(
-        """
+  default_idx = 0
+  if (
+      "selected_bank_label" in st.session_state
+      and st.session_state["selected_bank_label"] in labels
+  ):
+    default_idx = labels.index(st.session_state["selected_bank_label"])
+
+  selected_label = st.selectbox(
+      "Search & Select Bank", labels, index=default_idx
+  )
+  st.session_state["selected_bank_label"] = selected_label
+
+  bank_meta = banks_list.loc[banks_list["label"] == selected_label].iloc[0]
+  selected_rssd = int(bank_meta["rssd_id"])
+  parent_rssd = (
+      int(bank_meta["parent_rssd_id"])
+      if pd.notna(bank_meta["parent_rssd_id"])
+      and bank_meta["parent_rssd_id"] > 0
+      else None
+  )
+
+  hist = run_query(
+      """
         SELECT report_date,
+               total_assets / 1000.0 AS assets_m,
+               total_liabilities / 1000.0 AS liabilities_m,
+               total_equity / 1000.0 AS equity_m,
+               total_deposits / 1000.0 AS deposits_m,
+               roa * 100 AS roa_pct,
                composite_camels_z,
                z_hist_npl,
+               z_hist_uninsured_qoq,
                cet1_ratio * 100 AS cet1_pct,
                tier1_leverage_ratio * 100 AS leverage_pct,
                texas_ratio * 100 AS texas_pct,
                npa_to_assets * 100 AS npa_pct,
                uninsured_ratio * 100 AS uninsured_pct,
+               uninsured_deposits / 1000.0 AS uninsured_m,
+               liquid_assets / 1000.0 AS liquid_m,
+               brokered_ratio * 100 AS brokered_pct,
                cre_to_tier1_plus_acl * 100 AS cre_pct,
+               ndfi_loans / 1000.0 AS ndfi_m,
+               (ndfi_loans / NULLIF(tier1_capital + acl_loans, 0)) * 100 AS ndfi_cap_pct,
+               afs_unrealized_gl / 1000.0 AS afs_gl_m,
+               htm_unrealized_gl / 1000.0 AS htm_gl_m,
+               ((afs_unrealized_gl + htm_unrealized_gl) / NULLIF(tier1_capital, 0)) * 100 AS sec_gl_cap_pct,
+               (res_1_4_mortgages / NULLIF(total_assets, 0)) * 100 AS res_1_4_pct,
+               (rmbs_securities / NULLIF(total_assets, 0)) * 100 AS rmbs_pct,
                bank_z_score,
                altman_z_prime
         FROM quarterly_metrics
         WHERE rssd_id = ?
         ORDER BY report_date ASC
     """,
-        (selected_rssd,),
-    )
+      (selected_rssd,),
+  )
 
-    if not hist.empty:
-        chart_cols = [
-            "composite_camels_z",
-            "z_hist_npl",
-            "cet1_pct",
-            "leverage_pct",
-            "texas_pct",
-            "npa_pct",
-            "uninsured_pct",
-            "cre_pct",
-            "bank_z_score",
-            "altman_z_prime",
-        ]
-        for col in chart_cols:
-            if col in hist.columns:
-                hist[col] = pd.to_numeric(hist[col], errors="coerce").astype("float64")
+  if not hist.empty:
+    for col in hist.columns:
+      if col != "report_date":
+        hist[col] = pd.to_numeric(hist[col], errors="coerce").astype("float64")
 
-        # Helper to render a single indicator chart with Warning Threshold lines
-        def render_indicator_chart(col_name, title, y_label, color_hex, thresholds):
-            if hist[col_name].dropna().empty:
-                st.info(f"**{title}:** Not reported by this institution (e.g., CBLR community bank exemption).")
-                return
-            fig = px.line(
-                hist,
-                x="report_date",
-                y=col_name,
-                markers=True,
-                color_discrete_sequence=[color_hex],
-                title=title,
-                labels={"report_date": "Quarter", col_name: y_label},
+    def plot_box(
+        col_name, title, y_label, color_hex, thresholds=(), info_msg=None
+    ):
+      if col_name not in hist.columns or hist[col_name].dropna().empty:
+        st.info(info_msg or f"**{title}:** Not reported by this institution.")
+        return
+      fig = px.line(
+          hist,
+          x="report_date",
+          y=col_name,
+          markers=True,
+          color_discrete_sequence=[color_hex],
+          title=title,
+          labels={"report_date": "Quarter", col_name: y_label},
+      )
+      fig.update_traces(
+          line=dict(width=3), marker=dict(size=7), showlegend=False
+      )
+      for t_val, t_lbl, t_dash, t_col in thresholds:
+        fig.add_hline(
+            y=t_val,
+            line_dash=t_dash,
+            line_color=t_col,
+            annotation_text=t_lbl,
+            annotation_font_color=MIDNIGHT_NAVY,
+        )
+      st.plotly_chart(style_sla_chart(fig), use_container_width=True)
+
+    sub1, sub2, sub3, sub4, sub5, sub6 = st.tabs([
+        "1. Overview & Balance Sheet",
+        "2. Capital & Solvency Z-Scores",
+        "3. Liquidity & Uninsured Deposits",
+        "4. Credit Quality & CRE",
+        "5. NDFI & Wholesale Lending",
+        "6. Securities (AFS/HTM) & 1-4 Family / RMBS",
+    ])
+
+    # SUB-TAB 1: OVERVIEW, ADDRESS, PARENT BHC & BALANCE SHEET
+    with sub1:
+      latest = hist.iloc[-1]
+      addr_parts = [
+          str(bank_meta["street_address"])
+          for _ in [0]
+          if pd.notna(bank_meta["street_address"])
+      ]
+      city_st_zip = f"{bank_meta['state'] or ''} {str(bank_meta['zip_code'] or '').replace('nan', '')}".strip()
+      full_addr = (
+          ", ".join(addr_parts + [city_st_zip])
+          if (addr_parts or city_st_zip)
+          else "Address N/A"
+      )
+
+      bhc_info_str = "Independent Institution (No Top-Tier BHC)"
+      bhc_latest_row = None
+      if parent_rssd:
+        bhc_tables = run_query(
+            "SELECT name FROM sqlite_master WHERE type='table' AND name IN"
+            " ('holding_companies', 'bhc_quarterly_metrics')"
+        )["name"].tolist()
+        if "holding_companies" in bhc_tables:
+          bhc_df = run_query(
+              "SELECT * FROM holding_companies WHERE parent_rssd_id = ?",
+              (parent_rssd,),
+          )
+          if not bhc_df.empty:
+            b = bhc_df.iloc[0]
+            tkr = (
+                f" | Ticker: **{b['ticker']}**" if pd.notna(b["ticker"]) else ""
             )
-            fig.update_traces(line=dict(width=3), marker=dict(size=7), showlegend=False)
-            for thresh_val, thresh_label, dash_style, line_col in thresholds:
-                fig.add_hline(
-                    y=thresh_val,
-                    line_dash=dash_style,
-                    line_color=line_col,
-                    annotation_text=thresh_label,
-                    annotation_font_color=MIDNIGHT_NAVY,
-                )
-            st.plotly_chart(style_sla_chart(fig), use_container_width=True)
-
-        # Row 1: Existing Multi-Ratio Chart (Left) + Indicator #1 CAMELS Z (Right)
-        c1, c2 = st.columns(2)
-        with c1:
-            fig_ratios = px.line(
-                hist,
-                x="report_date",
-                y=[
-                    "cet1_pct",
-                    "leverage_pct",
-                    "texas_pct",
-                    "npa_pct",
-                    "uninsured_pct",
-                ],
-                markers=True,
-                color_discrete_sequence=PASTEL_PRIMARY_PALETTE,
-                title="Core Capital, Credit & Funding Ratios (%)",
-                labels={
-                    "value": "Percentage (%)",
-                    "report_date": "Quarter",
-                    "variable": "Metric",
-                },
+            lei = f" | LEI: `{b['lei']}`" if pd.notna(b["lei"]) else ""
+            cik = (
+                f" | SEC CIK: `{b['sec_cik']}`"
+                if pd.notna(b["sec_cik"])
+                else ""
             )
-            fig_ratios.update_traces(line=dict(width=3), marker=dict(size=7))
-            st.plotly_chart(style_sla_chart(fig_ratios), use_container_width=True)
-
-        with c2:
-            render_indicator_chart(
-                "composite_camels_z",
-                "1. Composite CAMELS Z-Score",
-                "Composite Z-Score",
-                PASTEL_PRIMARY_PALETTE[0],
-                [
-                    (1.50, "+1.50 Severe Peer Outlier", "dash", SLATE_BLUE),
-                    (2.00, "+2.00 Acute Distress", "dot", CHARCOAL),
-                ],
+            prm = (
+                f" | PERMCO: `{int(b['permco'])}`"
+                if pd.notna(b["permco"])
+                else ""
             )
+            bhc_info_str = (
+                f"**{b['bhc_name'] or 'Parent BHC'}** (RSSD"
+                f" #{parent_rssd}{tkr}{lei}{prm}{cik})"
+            )
+          else:
+            bhc_info_str = f"Parent BHC RSSD #{parent_rssd}"
+        else:
+          bhc_info_str = f"Parent BHC RSSD #{parent_rssd}"
 
-        # Remaining 8 Section 1 Indicators in a 2-Column Grid
-        indicator_specs = [
-            (
-                "z_hist_npl",
-                "2. 12-Quarter Rolling NPL Z-Score",
-                "Rolling Z-Score (SD)",
-                PASTEL_PRIMARY_PALETTE[1],
-                [(2.00, "+2.00 SD Credit Break", "dash", CHARCOAL)],
-            ),
-            (
+        if "bhc_quarterly_metrics" in bhc_tables:
+          bhc_q = run_query(
+              "SELECT * FROM bhc_quarterly_metrics WHERE parent_rssd_id = ?"
+              " ORDER BY report_date DESC LIMIT 1",
+              (parent_rssd,),
+          )
+          if not bhc_q.empty:
+            bhc_latest_row = bhc_q.iloc[0]
+
+      st.markdown(
+          f"**Institution:** {bank_meta['bank_name']} &nbsp;|&nbsp; **FDIC"
+          f" Cert:** #{int(float(bank_meta['cert_number'])) if pd.notna(bank_meta['cert_number']) else 'N/A'}"
+          f" &nbsp;|&nbsp; **RSSD ID:** {selected_rssd} &nbsp;|&nbsp;"
+          f" **Address:** {full_addr}\n\n**Parent Holding Company:**"
+          f" {bhc_info_str}"
+      )
+
+      k1, k2, k3, k4, k5 = st.columns(5)
+      k1.metric(
+          f"Total Assets ({latest['report_date']})",
+          f"${latest['assets_m']:,.1f} M",
+      )
+      k2.metric("Total Liabilities", f"${latest['liabilities_m']:,.1f} M")
+      k3.metric("Total Equity", f"${latest['equity_m']:,.1f} M")
+      k4.metric("Total Deposits", f"${latest['deposits_m']:,.1f} M")
+      k5.metric("Annualized ROA", f"{latest['roa_pct']:.2f}%")
+
+      if bhc_latest_row is not None:
+        st.caption(
+            "Consolidated Parent Holding Company (FR Y-9C —"
+            f" {bhc_latest_row['report_date']}): Assets"
+            f" ${bhc_latest_row['total_assets']/1e6:,.2f}B | CET1"
+            f" {bhc_latest_row['cet1_ratio']*100:.2f}% | Texas Ratio"
+            f" {bhc_latest_row['texas_ratio']*100:.1f}% | Bank Z-Score"
+            f" {bhc_latest_row['bank_z_score']:.1f}"
+        )
+
+      c1, c2 = st.columns(2)
+      with c1:
+        fig_ratios = px.line(
+            hist,
+            x="report_date",
+            y=[
                 "cet1_pct",
-                "3. Common Equity Tier 1 (CET1) Ratio (%)",
-                "CET1 (%)",
-                PASTEL_PRIMARY_PALETTE[0],
-                [
-                    (7.0, "7.0% Conservation Buffer", "dash", SLATE_BLUE),
-                    (4.5, "4.5% Undercapitalized", "dot", CHARCOAL),
-                ],
-            ),
-            (
+                "leverage_pct",
                 "texas_pct",
-                "4. Texas Ratio (%)",
-                "Texas Ratio (%)",
-                PASTEL_PRIMARY_PALETTE[1],
-                [
-                    (50.0, "50% Elevated Strain", "dash", SLATE_BLUE),
-                    (100.0, "100% High Failure Risk", "dot", CHARCOAL),
-                ],
-            ),
-            (
                 "npa_pct",
-                "5. Nonperforming Assets / Total Assets (%)",
-                "NPA / Assets (%)",
-                PASTEL_PRIMARY_PALETTE[2],
-                [
-                    (2.0, "2.0% Meaningful Stress", "dash", SLATE_BLUE),
-                    (5.0, "5.0% Severe Distress", "dot", CHARCOAL),
-                ],
-            ),
-            (
                 "uninsured_pct",
-                "6. Uninsured Deposit Ratio (%)",
-                "Uninsured Deposits (%)",
-                PASTEL_PRIMARY_PALETTE[4],
-                [
-                    (40.0, "40% Elevated Fragility", "dash", SLATE_BLUE),
-                    (50.0, "50% High Run Risk", "dot", CHARCOAL),
-                ],
-            ),
-            (
-                "cre_pct",
-                "7. Commercial Real Estate (CRE) Concentration (%)",
-                "CRE / (Tier 1 + ACL) (%)",
+            ],
+            markers=True,
+            color_discrete_sequence=PASTEL_PRIMARY_PALETTE,
+            title="Core Capital, Credit & Funding Ratios (%)",
+            labels={
+                "value": "Percentage (%)",
+                "report_date": "Quarter",
+                "variable": "Metric",
+            },
+        )
+        fig_ratios.update_traces(line=dict(width=3), marker=dict(size=7))
+        st.plotly_chart(style_sla_chart(fig_ratios), use_container_width=True)
+
+      with c2:
+        fig_bs = px.line(
+            hist,
+            x="report_date",
+            y=["assets_m", "liabilities_m", "deposits_m", "equity_m"],
+            markers=True,
+            color_discrete_sequence=PASTEL_PRIMARY_PALETTE[:4],
+            title="Balance Sheet Trajectory ($ Millions)",
+            labels={
+                "value": "$ Millions",
+                "report_date": "Quarter",
+                "variable": "Component",
+            },
+        )
+        fig_bs.update_traces(line=dict(width=3), marker=dict(size=7))
+        st.plotly_chart(style_sla_chart(fig_bs), use_container_width=True)
+
+    # SUB-TAB 2: CAPITAL & SOLVENCY Z-SCORES
+    with sub2:
+      r1c1, r1c2 = st.columns(2)
+      with r1c1:
+        plot_box(
+            "composite_camels_z",
+            "1. Composite CAMELS Z-Score",
+            "Composite Z",
+            PASTEL_PRIMARY_PALETTE[0],
+            [
+                (1.50, "+1.50 Severe Outlier", "dash", SLATE_BLUE),
+                (2.00, "+2.00 Acute Distress", "dot", CHARCOAL),
+            ],
+        )
+      with r1c2:
+        plot_box(
+            "cet1_pct",
+            "3. Common Equity Tier 1 (CET1) Ratio (%)",
+            "CET1 (%)",
+            PASTEL_PRIMARY_PALETTE[0],
+            [
+                (7.0, "7.0% Conservation Buffer", "dash", SLATE_BLUE),
+                (4.5, "4.5% Undercapitalized", "dot", CHARCOAL),
+            ],
+        )
+      r2c1, r2c2 = st.columns(2)
+      with r2c1:
+        plot_box(
+            "bank_z_score",
+            "8. Bank Z-Score (Distance to Default)",
+            "Bank Z-Score",
+            PASTEL_PRIMARY_PALETTE[3],
+            [(10.0, "< 10.0 Thin Cushion", "dash", CHARCOAL)],
+        )
+      with r2c2:
+        plot_box(
+            "altman_z_prime",
+            "9. Modified Altman Z''-Score",
+            "Altman Z''",
+            PASTEL_PRIMARY_PALETTE[2],
+            [
+                (2.60, "2.60 Safe Zone", "dash", SLATE_BLUE),
+                (1.10, "1.10 Distress Zone", "dot", CHARCOAL),
+            ],
+        )
+
+    # SUB-TAB 3: LIQUIDITY & UNINSURED DEPOSITS
+    with sub3:
+      l1c1, l1c2 = st.columns(2)
+      with l1c1:
+        plot_box(
+            "uninsured_pct",
+            "6. Uninsured Deposit Ratio (%)",
+            "Uninsured (%)",
+            PASTEL_PRIMARY_PALETTE[4],
+            [
+                (40.0, "40% Elevated Fragility", "dash", SLATE_BLUE),
+                (50.0, "50% High Run Risk", "dot", CHARCOAL),
+            ],
+        )
+      with l1c2:
+        plot_box(
+            "z_hist_uninsured_qoq",
+            "12Q Rolling Uninsured Deposit Growth Z-Score",
+            "Rolling Z (SD)",
+            PASTEL_PRIMARY_PALETTE[0],
+            [
+                (2.0, "+2.0 SD Inflow Spike", "dash", SLATE_BLUE),
+                (-2.0, "-2.0 SD Run Outflow", "dot", CHARCOAL),
+            ],
+        )
+      l2c1, l2c2 = st.columns(2)
+      with l2c1:
+        fig_liq = px.line(
+            hist,
+            x="report_date",
+            y=["uninsured_m", "liquid_m"],
+            markers=True,
+            color_discrete_sequence=[
+                PASTEL_PRIMARY_PALETTE[1],
                 PASTEL_PRIMARY_PALETTE[3],
-                [(300.0, "300% Supervisory Guidance", "dash", CHARCOAL)],
-            ),
-            (
-                "bank_z_score",
-                "8. Bank Z-Score (Distance to Default)",
-                "Bank Z-Score",
+            ],
+            title="Uninsured Deposits vs. Liquid Assets ($ Millions)",
+            labels={
+                "value": "$ Millions",
+                "report_date": "Quarter",
+                "variable": "Series",
+            },
+        )
+        fig_liq.update_traces(line=dict(width=3), marker=dict(size=7))
+        st.plotly_chart(style_sla_chart(fig_liq), use_container_width=True)
+      with l2c2:
+        plot_box(
+            "brokered_pct",
+            "Brokered Deposits / Total Deposits (%)",
+            "Brokered (%)",
+            PASTEL_PRIMARY_PALETTE[2],
+            [(15.0, "15% Wholesale Reliance Watch", "dash", SLATE_BLUE)],
+        )
+
+    # SUB-TAB 4: CREDIT QUALITY & CRE EXPOSURE
+    with sub4:
+      cr1c1, cr1c2 = st.columns(2)
+      with cr1c1:
+        plot_box(
+            "z_hist_npl",
+            "2. 12-Quarter Rolling NPL Z-Score",
+            "Rolling Z (SD)",
+            PASTEL_PRIMARY_PALETTE[1],
+            [(2.00, "+2.00 SD Credit Break", "dash", CHARCOAL)],
+        )
+      with cr1c2:
+        plot_box(
+            "texas_pct",
+            "4. Texas Ratio (%)",
+            "Texas Ratio (%)",
+            PASTEL_PRIMARY_PALETTE[1],
+            [
+                (50.0, "50% Elevated Strain", "dash", SLATE_BLUE),
+                (100.0, "100% High Failure Risk", "dot", CHARCOAL),
+            ],
+        )
+      cr2c1, cr2c2 = st.columns(2)
+      with cr2c1:
+        plot_box(
+            "npa_pct",
+            "5. Nonperforming Assets / Total Assets (%)",
+            "NPA / Assets (%)",
+            PASTEL_PRIMARY_PALETTE[2],
+            [
+                (2.0, "2.0% Stress", "dash", SLATE_BLUE),
+                (5.0, "5.0% Severe Distress", "dot", CHARCOAL),
+            ],
+        )
+      with cr2c2:
+        plot_box(
+            "cre_pct",
+            "7. CRE Concentration / (Tier 1 + ACL) (%)",
+            "CRE / Cap (%)",
+            PASTEL_PRIMARY_PALETTE[3],
+            [(300.0, "300% Supervisory Guidance", "dash", CHARCOAL)],
+        )
+
+    # SUB-TAB 5: NDFI & WHOLESALE LENDING
+    with sub5:
+      n1c1, n1c2 = st.columns(2)
+      with n1c1:
+        plot_box(
+            "ndfi_m",
+            "Loans to Nondepository Financial Institutions ($ Millions)",
+            "NDFI Loans ($M)",
+            PASTEL_PRIMARY_PALETTE[0],
+        )
+      with n1c2:
+        plot_box(
+            "ndfi_cap_pct",
+            "NDFI Loans / (Tier 1 Capital + ACL) (%)",
+            "NDFI / Cap (%)",
+            PASTEL_PRIMARY_PALETTE[1],
+            [(100.0, "100% Capital Concentration", "dash", CHARCOAL)],
+        )
+
+    # SUB-TAB 6: SECURITIES (AFS/HTM) & 1-4 FAMILY / RMBS
+    with sub6:
+      s1c1, s1c2 = st.columns(2)
+      with s1c1:
+        fig_gl = px.line(
+            hist,
+            x="report_date",
+            y=["afs_gl_m", "htm_gl_m"],
+            markers=True,
+            color_discrete_sequence=[
                 PASTEL_PRIMARY_PALETTE[0],
-                [(10.0, "< 10.0 Thin Solvency Cushion", "dash", CHARCOAL)],
-            ),
-            (
-                "altman_z_prime",
-                "9. Modified Altman Z''-Score",
-                "Altman Z''-Score",
-                PASTEL_PRIMARY_PALETTE[2],
-                [
-                    (2.60, "2.60 Safe Zone Floor", "dash", SLATE_BLUE),
-                    (1.10, "1.10 Distress Zone", "dot", CHARCOAL),
-                ],
-            ),
-        ]
+                PASTEL_PRIMARY_PALETTE[1],
+            ],
+            title="Unrealized AFS & HTM Securities Gain/Loss ($ Millions)",
+            labels={
+                "value": "Unrealized G/L ($M)",
+                "report_date": "Quarter",
+                "variable": "Portfolio",
+            },
+        )
+        fig_gl.add_hline(y=0.0, line_dash="dash", line_color=CHARCOAL)
+        fig_gl.update_traces(line=dict(width=3), marker=dict(size=7))
+        st.plotly_chart(style_sla_chart(fig_gl), use_container_width=True)
+      with s1c2:
+        plot_box(
+            "sec_gl_cap_pct",
+            "Combined AFS + HTM Unrealized G/L (% of Tier 1 Capital)",
+            "% of Tier 1 Cap",
+            PASTEL_PRIMARY_PALETTE[4],
+            [(-25.0, "-25% AOCI Capital Drag", "dash", CHARCOAL)],
+        )
 
-        for i in range(0, len(indicator_specs), 2):
-            col_left, col_right = st.columns(2)
-            with col_left:
-                render_indicator_chart(*indicator_specs[i])
-            if i + 1 < len(indicator_specs):
-                with col_right:
-                    render_indicator_chart(*indicator_specs[i + 1])
-
-        with st.expander(
-            "Trajectory Charts Glossary & Section 1 Warning Threshold Reference"
-        ):
-            st.markdown("""
-#### Top-Left Chart: Core Capital, Credit & Funding Ratios (%)
-* **`cet1_pct` / `leverage_pct`:** Core equity capital ratios (`leverage_pct` displays Tier 1 Leverage for CBLR community banks that do not report `cet1_pct`).
-* **`texas_pct` / `npa_pct` / `uninsured_pct`:** Combined overview of asset-quality pressure and uninsured deposit reliance.
-
----
-
-#### Individual Indicator Charts (Section 1 Thresholds)
-1. **Composite CAMELS Z-Score:** Warning at **> +1.50** (severe peer outlier) and **> +2.00** (acute multi-pillar distress).
-2. **12Q Rolling NPL Z-Score:** Warning at **> +2.00 SD** above the bank's own 3-year nonperforming loan baseline.
-3. **CET1 Capital Ratio (%):** Warning below **7.0%** (Basel III conservation buffer) and **4.5%** (Prompt Corrective Action undercapitalized floor).
-4. **Texas Ratio (%):** Warning above **50%** (elevated strain) and **100%** (troubled assets exceed tangible equity plus reserves).
-5. **NPA / Total Assets (%):** Warning above **2.0%** (meaningful stress) and **5.0%** (severe balance-sheet distress).
-6. **Uninsured Deposit Ratio (%):** Warning above **40%–50%** (elevated run vulnerability).
-7. **CRE Concentration (%):** Warning above **300%** of `(Tier 1 Capital + ACL)` under federal interagency CRE guidance.
-8. **Bank Z-Score:** Warning below **10.0** (lower values indicate fewer standard deviations of ROA drop needed to wipe out equity).
-9. **Modified Altman Z''-Score:** **< 1.10** = Distress Zone; **1.10–2.60** = Grey Zone; **> 2.60** = Safe Zone.
-""")
+      s2c1, s2c2 = st.columns(2)
+      with s2c1:
+        plot_box(
+            "res_1_4_pct",
+            "1–4 Family Residential Mortgages (% of Total Assets)",
+            "% of Assets",
+            PASTEL_PRIMARY_PALETTE[3],
+        )
+      with s2c2:
+        plot_box(
+            "rmbs_pct",
+            "Residential Mortgage-Backed Securities / RMBS (% of Assets)",
+            "% of Assets",
+            PASTEL_PRIMARY_PALETTE[2],
+        )
 
 # ==========================================
 # TAB 3: REGULATED STABLECOINS & DEPOSIT TOKENS
