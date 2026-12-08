@@ -492,68 +492,58 @@ with tab1:
         )
 
     def style_threshold_cells(df):
-        # Match non-breached cells to the KPI summary cards (#F4F7FA bg + #1A1A1A dark charcoal text)
-        NORMAL = (
-            "background-color: #F4F7FA; color: #1A1A1A; font-family: 'Inter',"
-            " sans-serif; font-weight: 600;"
-        )
-        SEVERE = (
-            "background-color: #FEE2E2; color: #B91C1C; font-family: 'Inter',"
-            " sans-serif; font-weight: 700;"
-        )
-        MODERATE = (
-            "background-color: #FEF3C7; color: #C2410C; font-family: 'Inter',"
-            " sans-serif; font-weight: 700;"
-        )
+      NORMAL = (
+          "background-color: #F4F7FA; color: #1A1A1A; font-family: 'Inter',"
+          " sans-serif; font-weight: 600;"
+      )
+      SEVERE = (
+          "background-color: #FEE2E2; color: #B91C1C; font-family: 'Inter',"
+          " sans-serif; font-weight: 700;"
+      )
+      MODERATE = (
+          "background-color: #FEF3C7; color: #C2410C; font-family: 'Inter',"
+          " sans-serif; font-weight: 700;"
+      )
 
-        styles = pd.DataFrame(NORMAL, index=df.index, columns=df.columns)
+      styles = pd.DataFrame(NORMAL, index=df.index, columns=df.columns)
 
-      # 1. CAMELS Z: > +1.50 Moderate, > +2.00 Severe
       if "CAMELS Z" in df.columns:
         v = pd.to_numeric(df["CAMELS Z"], errors="coerce")
         styles.loc[v > 1.50, "CAMELS Z"] = MODERATE
         styles.loc[v > 2.00, "CAMELS Z"] = SEVERE
 
-      # 2. 12Q NPL Z: > +2.00 SD Severe (single threshold in Section 1)
       if "12Q NPL Z" in df.columns:
         v = pd.to_numeric(df["12Q NPL Z"], errors="coerce")
         styles.loc[v > 2.00, "12Q NPL Z"] = SEVERE
 
-      # 3. CET1 (%): < 7.0% Moderate (Conservation Buffer), < 4.5% Severe (Undercapitalized)
       if "CET1 (%)" in df.columns:
         v = pd.to_numeric(df["CET1 (%)"], errors="coerce")
         styles.loc[v < 7.0, "CET1 (%)"] = MODERATE
         styles.loc[v < 4.5, "CET1 (%)"] = SEVERE
 
-      # 4. Texas Ratio (%): > 50% Moderate, > 100% Severe
       if "Texas Ratio (%)" in df.columns:
         v = pd.to_numeric(df["Texas Ratio (%)"], errors="coerce")
         styles.loc[v > 50.0, "Texas Ratio (%)"] = MODERATE
         styles.loc[v > 100.0, "Texas Ratio (%)"] = SEVERE
 
-      # 5. NPA / Assets (%): > 2.0% Moderate, > 5.0% Severe
       if "NPA / Assets (%)" in df.columns:
         v = pd.to_numeric(df["NPA / Assets (%)"], errors="coerce")
         styles.loc[v > 2.0, "NPA / Assets (%)"] = MODERATE
         styles.loc[v > 5.0, "NPA / Assets (%)"] = SEVERE
 
-      # 6. Uninsured Dep (%): > 40% Moderate, > 50% Severe
       if "Uninsured Dep (%)" in df.columns:
         v = pd.to_numeric(df["Uninsured Dep (%)"], errors="coerce")
         styles.loc[v > 40.0, "Uninsured Dep (%)"] = MODERATE
         styles.loc[v > 50.0, "Uninsured Dep (%)"] = SEVERE
 
-      # 7. CRE / Cap (%): > 300% Severe (single supervisory trigger in Section 1)
       if "CRE / Cap (%)" in df.columns:
         v = pd.to_numeric(df["CRE / Cap (%)"], errors="coerce")
         styles.loc[v > 300.0, "CRE / Cap (%)"] = SEVERE
 
-      # 8. Bank Z-Score: < 10.0 Severe (single threshold in Section 1)
       if "Bank Z-Score" in df.columns:
         v = pd.to_numeric(df["Bank Z-Score"], errors="coerce")
         styles.loc[v < 10.0, "Bank Z-Score"] = SEVERE
 
-      # 9. Altman Z'': 1.10 - 2.60 Moderate (Grey Zone), < 1.10 Severe (Distress Zone)
       if "Altman Z''" in df.columns:
         v = pd.to_numeric(df["Altman Z''"], errors="coerce")
         styles.loc[(v >= 1.10) & (v <= 2.60), "Altman Z''"] = MODERATE
