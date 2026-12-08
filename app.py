@@ -144,26 +144,35 @@ st.markdown(
         font-size: 0.88rem !important;
     }}
 
-    /* Input & Select Boxes (Crisp White + Slate Blue Focus) */
-    div[data-baseweb="select"] > div,
-    div[data-baseweb="input"] > div {{
+    /* Closed Selectbox & Number Input (Force Crisp White on ALL Inner Layers) */
+    .stSelectbox div[data-baseweb="select"],
+    .stSelectbox div[data-baseweb="select"] > div,
+    .stSelectbox div[data-baseweb="select"] > div > div,
+    .stNumberInput div[data-baseweb="input"],
+    .stNumberInput div[data-baseweb="input"] > div,
+    .stNumberInput div[data-baseweb="base-input"] {{
         background-color: #FFFFFF !important;
         color: #1A1A1A !important;
+    }}
+    .stSelectbox div[data-baseweb="select"] > div,
+    .stNumberInput div[data-baseweb="input"] > div {{
         border: 1.5px solid #94A3B8 !important;
         border-radius: 5px !important;
-        transition: border-color 0.15s ease, background-color 0.15s ease;
     }}
-    div[data-baseweb="select"] > div:hover,
-    div[data-baseweb="input"] > div:hover {{
-        background-color: #F8FAFC !important;
+    .stSelectbox div[data-baseweb="select"] > div:hover,
+    .stNumberInput div[data-baseweb="input"] > div:hover {{
         border-color: #1E3A5F !important;
     }}
-    div[data-baseweb="select"] span,
-    div[data-baseweb="select"] div,
-    input {{
+    .stSelectbox div[data-baseweb="select"] *,
+    .stNumberInput input,
+    .stNumberInput button {{
         color: #1A1A1A !important;
+        fill: #1A1A1A !important;
         font-family: 'Inter', sans-serif !important;
         font-weight: 500 !important;
+    }}
+    .stNumberInput button {{
+        background-color: #F8FAFC !important;
     }}
 
     /* Open Dropdown Menu Portal (Force White Surface & Dark Charcoal Text) */
