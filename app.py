@@ -166,20 +166,33 @@ st.markdown(
         font-weight: 500 !important;
     }}
 
-    /* Open Dropdown Menu List (White Surface, Charcoal Text, Ice-Blue Hover) */
-    div[data-baseweb="popover"] ul[role="listbox"] {{
-        background-color: #FFFFFF !important;
-        border: 1px solid #94A3B8 !important;
-    }}
-    div[data-baseweb="popover"] ul[role="listbox"] li,
-    div[data-baseweb="popover"] ul[role="listbox"] li span,
-    div[data-baseweb="popover"] ul[role="listbox"] li div {{
+    /* Open Dropdown Menu Portal (Force White Surface & Dark Charcoal Text) */
+    div[data-baseweb="popover"],
+    div[data-baseweb="popover"] > div,
+    div[data-baseweb="menu"],
+    ul[data-baseweb="menu"],
+    ul[role="listbox"] {{
         background-color: #FFFFFF !important;
         color: #1A1A1A !important;
+        border-color: #94A3B8 !important;
+    }}
+    ul[role="listbox"] li,
+    ul[role="listbox"] li *,
+    div[role="option"],
+    div[role="option"] * {{
+        background-color: #FFFFFF !important;
+        color: #1A1A1A !important;
+        font-family: 'Inter', sans-serif !important;
         font-weight: 500 !important;
     }}
-    div[data-baseweb="popover"] ul[role="listbox"] li:hover,
-    div[data-baseweb="popover"] ul[role="listbox"] li[aria-selected="true"] {{
+    ul[role="listbox"] li:hover,
+    ul[role="listbox"] li:hover *,
+    div[role="option"]:hover,
+    div[role="option"]:hover *,
+    ul[role="listbox"] li[aria-selected="true"],
+    ul[role="listbox"] li[aria-selected="true"] *,
+    div[role="option"][aria-selected="true"],
+    div[role="option"][aria-selected="true"] * {{
         background-color: #EBF1F6 !important;
         color: #1E3A5F !important;
         font-weight: 600 !important;
