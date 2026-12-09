@@ -148,6 +148,8 @@ def build_call_report_data():
         # Reported Tier 1 Leverage Ratio from Schedule RC-R Part I (normalized to decimal)
         rep_lev = get_col(df, "RCFA7204", "RCOA7204", default_zero=False)
         df["reported_t1_leverage"] = np.where(rep_lev > 1.0, rep_lev / 100.0, rep_lev)
+        rep_trbc = get_col(df, "RCFA7205", "RCOA7205", default_zero=False)
+        df["total_rbc_ratio"] = np.where(rep_trbc > 1.0, rep_trbc / 100.0, rep_trbc)
 
         # Liquidity, Deposits & Wholesale Funding (RC, RC-E, RC-M, RC-O)
         df["cash_and_due"] = get_col(df, "RCFD0010", "RCON0010") + get_col(df, "RCFD0071", "RCON0071")
@@ -161,6 +163,7 @@ def build_call_report_data():
         df["brokered_mat_le_1yr"] = get_col(df, "", "RCONHK06") + get_col(df, "", "RCONK220")
         df["total_reciprocal_deposits"] = get_col(df, "", "RCONJH83")
         df["brokered_reciprocal_deposits"] = get_col(df, "", "RCONG803")
+        df["time_dep_over_250k"] = get_col(df, "", "RCONJ474")
 
         # FHLB Advances (Schedule RC-M, Item 5.a maturity buckets) & Repos / Reverse Repos (RC)
         df["fhlb_borrowings"] = (
@@ -225,6 +228,9 @@ def build_call_report_data():
             + get_col(df, "RCFDG316", "RCONG316")
             + get_col(df, "RCFDG320", "RCONG320")
         )
+        df["lt_securities_gt_5y"] = (
+            get_col(df, "RCFDA551", "RCONA551") + get_col(df, "RCFDA552", "RCONA552")
+        )
 
         # Credit Quality & CRE (RC-C & RC-N)
         df["total_loans"] = get_col(df, "RCFD2122", "RCON2122")
@@ -233,6 +239,9 @@ def build_call_report_data():
             + get_col(df, "RCFDF159", "RCONF159")
             + get_col(df, "RCFD1460", "RCON1460")
             + get_col(df, "RCFDF161", "RCONF161")
+        )
+        df["cd_loans"] = (
+            get_col(df, "RCFDF158", "RCONF158") + get_col(df, "RCFDF159", "RCONF159")
         )
         df["past_due_30_89"] = get_col(df, "RCFD1406", "RCON1406")
         df["past_due_90_plus"] = get_col(df, "RCFD1407", "RCON1407")
@@ -263,6 +272,10 @@ def build_call_report_data():
             + get_col(df, "RIAD4172", "RIAD4172")
         )
         df["deposit_int_exp_ann"] = dep_int_ytd * ann_factor
+        df["noninterest_inc_ann"] = get_col(df, "RIAD4079", "RIAD4079") * ann_factor
+        df["noninterest_exp_ann"] = get_col(df, "RIAD4093", "RIAD4093") * ann_factor
+        df["provisions_ann"] = get_col(df, "RIAD4230", "RIAD4230") * ann_factor
+        df["gross_charge_offs_ann"] = get_col(df, "RIAD4635", "RIAD4635") * ann_factor
 
         keep_cols = [
             "rssd_id",
@@ -314,6 +327,14 @@ def build_call_report_data():
             "net_interest_inc_ann",
             "net_charge_offs_ann",
             "deposit_int_exp_ann",
+            "total_rbc_ratio",
+            "time_dep_over_250k",
+            "lt_securities_gt_5y",
+            "cd_loans",
+            "noninterest_inc_ann",
+            "noninterest_exp_ann",
+            "provisions_ann",
+            "gross_charge_offs_ann",
         ]
         all_quarters.append(df[keep_cols])
 
@@ -361,6 +382,13 @@ def build_call_report_data():
     )
     full_df["nco_rate"] = full_df["net_charge_offs_ann"] / loans
     full_df["cre_to_tier1_plus_acl"] = full_df["cre_loans"] / t1_plus_acl
+    full_df["cd_to_tier1_plus_acl"] = full_df["cd_loans"] / t1_plus_acl
+    total_rev_ann = (
+        full_df["net_interest_inc_ann"].fillna(0) + full_df["noninterest_inc_ann"].fillna(0)
+    )
+    full_df["efficiency_ratio"] = np.where(
+        total_rev_ann > 0, full_df["noninterest_exp_ann"] / total_rev_ann, np.nan
+    )
 
     # Earnings, Liquidity, Brokered Funding & Deposit Cost Ratios
     full_df["roa"] = full_df["net_income_ann"] / assets
@@ -456,6 +484,58 @@ def build_call_report_data():
     full_df["z_hist_brokered"] = grp["brokered_ratio"].transform(lambda s: calc_rolling_z(s, min_std=0.001))
     full_df["z_hist_roa"] = grp["roa"].transform(lambda s: calc_rolling_z(s, min_std=0.001))
 
+    # Methodology 4: FDIC SCOR Proxy (12-Factor Quarterly Downgrade Risk Index, 0-100)
+    full_df["scor_equity"] = full_df["total_equity"] / assets
+    full_df["scor_reserves"] = full_df["acl_loans"] / assets
+    full_df["scor_pd_30_89"] = full_df["past_due_30_89"] / assets
+    full_df["scor_pd_90_plus"] = full_df["past_due_90_plus"] / assets
+    full_df["scor_nonaccrual"] = full_df["nonaccrual_loans"] / assets
+    full_df["scor_oreo"] = full_df["oreo"] / assets
+    full_df["scor_chargeoffs"] = full_df["gross_charge_offs_ann"] / assets
+    full_df["scor_provisions"] = full_df["provisions_ann"] / assets
+    full_df["scor_pretax_inc"] = full_df["pretax_op_inc_ann"] / assets
+    full_df["scor_volatile_liab"] = (
+        full_df["brokered_deposits"].fillna(0)
+        + full_df["fhlb_borrowings"].fillna(0)
+        + full_df["repos"].fillna(0)
+        + full_df["time_dep_over_250k"].fillna(0)
+    ) / assets
+    full_df["scor_liquid_assets"] = full_df["liquid_assets_ratio"]
+    full_df["scor_loans_lt_sec"] = (
+        full_df["total_loans"].fillna(0) + full_df["lt_securities_gt_5y"].fillna(0)
+    ) / assets
+
+    SCOR_WEIGHTS = {
+        "scor_equity": -1.5,
+        "scor_liquid_assets": -1.0,
+        "scor_pretax_inc": -1.2,
+        "scor_reserves": 0.8,
+        "scor_pd_30_89": 1.0,
+        "scor_pd_90_plus": 1.2,
+        "scor_nonaccrual": 1.5,
+        "scor_oreo": 1.0,
+        "scor_chargeoffs": 1.2,
+        "scor_provisions": 1.2,
+        "scor_volatile_liab": 1.0,
+        "scor_loans_lt_sec": 0.6,
+    }
+
+    def calc_scor_proxy(group):
+        z_sum = pd.Series(0.0, index=group.index)
+        w_sum = 0.0
+        for col, weight in SCOR_WEIGHTS.items():
+            s = group[col].replace([np.inf, -np.inf], np.nan)
+            std = s.std(ddof=0)
+            if pd.notna(std) and std > 0:
+                z = ((s - s.mean()) / std).clip(-4.0, 4.0).fillna(0.0)
+                z_sum += z * weight
+                w_sum += abs(weight)
+        comp_z = z_sum / w_sum if w_sum > 0 else 0.0
+        return (1.0 / (1.0 + np.exp(-(comp_z * 2.2 - 1.5)))) * 100.0
+
+    full_df["scor_proxy_score"] = (
+        full_df.groupby("report_date", group_keys=False).apply(calc_scor_proxy)
+    )
     return full_df
 
 

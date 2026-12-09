@@ -569,6 +569,7 @@ with tab1:
             "Rank Watchlist By",
             [
                 "Composite CAMELS Z (High)",
+                "SCOR Proxy (High)",
                 "Texas Ratio (%) (High)",
                 "Tier 1 Leverage (%) (Low)",
                 "CRE / Cap (%) (High)",
@@ -587,9 +588,17 @@ with tab1:
     fhlb_sql = safe_col_sql(
         avail_cols, "fhlb_to_assets", "ROUND(m.fhlb_to_assets * 100, 1)", "NULL"
     )
+    scor_sql = safe_col_sql(
+        avail_cols, "scor_proxy_score", "ROUND(m.scor_proxy_score, 1)", "NULL"
+    )
 
     order_map = {
         "Composite CAMELS Z (High)": "m.composite_camels_z DESC",
+        "SCOR Proxy (High)": (
+            "m.scor_proxy_score DESC"
+            if "scor_proxy_score" in avail_cols
+            else "m.composite_camels_z DESC"
+        ),
         "Texas Ratio (%) (High)": "m.texas_ratio DESC",
         "Tier 1 Leverage (%) (Low)": "m.tier1_leverage_ratio ASC",
         "CRE / Cap (%) (High)": "m.cre_to_tier1_plus_acl DESC",
@@ -617,6 +626,7 @@ with tab1:
                ROUND(m.bank_z_score, 1) AS "Bank Z-Score",
                ROUND(m.altman_z_prime, 2) AS "Altman Z''",
                ROUND(m.z_hist_npl, 2) AS "12Q NPL Z",
+               {scor_sql} AS "SCOR Proxy",
                ROUND(m.composite_camels_z, 2) AS "CAMELS Z"
         FROM quarterly_metrics m
         JOIN banks b ON m.rssd_id = b.rssd_id
@@ -719,6 +729,11 @@ with tab1:
             v = pd.to_numeric(df["12Q NPL Z"], errors="coerce")
             styles.loc[v > 2.00, "12Q NPL Z"] = SEVERE
 
+        if "SCOR Proxy" in df.columns:
+            v = pd.to_numeric(df["SCOR Proxy"], errors="coerce")
+            styles.loc[v >= 50.0, "SCOR Proxy"] = MODERATE
+            styles.loc[v >= 75.0, "SCOR Proxy"] = SEVERE
+
         if "CAMELS Z" in df.columns:
             v = pd.to_numeric(df["CAMELS Z"], errors="coerce")
             styles.loc[v > 1.50, "CAMELS Z"] = MODERATE
@@ -742,6 +757,7 @@ with tab1:
             "Bank Z-Score": "{:.1f}",
             "Altman Z''": "{:.2f}",
             "12Q NPL Z": "{:.2f}",
+            "SCOR Proxy": "{:.1f}",
             "CAMELS Z": "{:.2f}",
         },
         na_rep="—",
@@ -760,8 +776,12 @@ with tab1:
                 unsafe_allow_html=True,
             )
             flow_img_path = find_asset([
+                "bank_failure_screening_flow.png",
+                "assets/bank_failure_screening_flow.png",
                 "bank_failure_screening_flow.jpeg",
                 "assets/bank_failure_screening_flow.jpeg",
+                "bank_failure_screening_flow.jpg",
+                "assets/bank_failure_screening_flow.jpg",
             ])
             if flow_img_path:
                 st.image(
@@ -792,6 +812,7 @@ with tab1:
 
 * **FHLB / Assets (%):** Total Federal Home Loan Bank advances (Schedule RC-M Item 5.a) divided by Total Assets. *Thresholds:* **> 15%** Watch; **> 20%** Heavy wholesale funding reliance.
 * **Uninsured Dep (%):** Estimated deposits above the $250,000 FDIC cap as a % of Total Deposits. *Thresholds:* **> 40%–50%** elevates run risk.
+* **SCOR Proxy (`scor_proxy_score`):** 12-factor quarterly downgrade risk index (0–100) modeled on the FDIC's Statistical CAMELS Off-Site Rating (SCOR) inputs (Equity, Reserves, PD 30–89, PD 90+, Nonaccruals, OREO, Gross Charge-Offs, Provisions, Pretax Income, Volatile Liabilities, Liquid Assets, and Loans + Long-Term Securities >5Y). *Signal:* **≥ 50.0** Watch; **≥ 75.0** Severe downgrade risk.
 * **CAMELS Z (`composite_camels_z`):** Equal-weighted peer-group Z-score across Capital (-), NPA (+), Texas Ratio (+), ROA (-), Liquidity (-), and Uninsured Deposits (+). *Signal:* **> +1.50** Watch; **> +2.00** Severe.
 * **12Q NPL Z (`z_hist_npl`):** Standard deviations current NPLs sit above the bank's own trailing 12-quarter average. *Signal:* **> +2.00 SD**.
 * **Bank Z-Score:** `(ROA + Equity/Assets) / StdDev(ROA)`. *Signal:* **< 10.0** indicates a thin earnings/capital shock buffer.
@@ -859,6 +880,27 @@ with tab2:
     cre_3yr_expr = safe_col_sql(
         avail_cols, "cre_growth_3yr", "cre_growth_3yr * 100", "NULL"
     )
+    scor_expr = safe_col_sql(
+        avail_cols, "scor_proxy_score", "scor_proxy_score", "NULL"
+    )
+    total_rbc_expr = safe_col_sql(
+        avail_cols, "total_rbc_ratio", "total_rbc_ratio * 100", "NULL"
+    )
+    cd_cap_expr = safe_col_sql(
+        avail_cols, "cd_to_tier1_plus_acl", "cd_to_tier1_plus_acl * 100", "NULL"
+    )
+    nco_expr = safe_col_sql(
+        avail_cols, "nco_rate", "nco_rate * 100", "NULL"
+    )
+    eff_expr = safe_col_sql(
+        avail_cols, "efficiency_ratio", "efficiency_ratio * 100", "NULL"
+    )
+    cod_expr = safe_col_sql(
+        avail_cols, "cost_of_deposits", "cost_of_deposits * 100", "NULL"
+    )
+    liq_ratio_expr = safe_col_sql(
+        avail_cols, "liquid_assets_ratio", "liquid_assets_ratio * 100", "NULL"
+    )
 
     hist = run_query(
         f"""
@@ -869,24 +911,31 @@ with tab2:
                total_deposits / 1000.0 AS deposits_m,
                roa * 100 AS roa_pct,
                nim * 100 AS nim_pct,
+               {eff_expr} AS efficiency_pct,
+               {cod_expr} AS cod_pct,
                loans_to_deposits * 100 AS ltd_pct,
                composite_camels_z,
+               {scor_expr} AS scor_proxy,
                z_hist_npl,
                z_hist_uninsured_qoq,
                cet1_ratio * 100 AS cet1_pct,
                {adj_cet1_expr} AS adj_cet1_pct,
+               {total_rbc_expr} AS total_rbc_pct,
                tier1_leverage_ratio * 100 AS leverage_pct,
                texas_ratio * 100 AS texas_pct,
                npa_to_assets * 100 AS npa_pct,
+               {nco_expr} AS nco_pct,
                acl_coverage_ratio * 100 AS acl_cov_pct,
                uninsured_ratio * 100 AS uninsured_pct,
                uninsured_deposits / 1000.0 AS uninsured_m,
                liquid_assets / 1000.0 AS liquid_m,
+               {liq_ratio_expr} AS liquid_ratio_pct,
                brokered_ratio * 100 AS brokered_pct,
                {fhlb_pct_expr} AS fhlb_assets_pct,
                {repos_m_expr} AS repos_m,
                {rev_repos_m_expr} AS rev_repos_m,
                cre_to_tier1_plus_acl * 100 AS cre_pct,
+               {cd_cap_expr} AS cd_pct,
                {cre_3yr_expr} AS cre_3yr_growth_pct,
                ndfi_loans / 1000.0 AS ndfi_m,
                (ndfi_loans / NULLIF(tier1_capital + acl_loans, 0)) * 100 AS ndfi_cap_pct,
@@ -949,17 +998,17 @@ with tab2:
                 return "Watch Threshold", "inverse"
             return "Within Benchmark", "normal"
 
-        sub1, sub2, sub3, sub4, sub5, sub6 = st.tabs([
-            "1. Overview & Balance Sheet",
-            "2. Capital & Solvency Z-Scores",
-            "3. Liquidity, Deposits & Wholesale",
-            "4. Credit Quality & CRE",
-            "5. NDFI, Lending & Profitability",
-            "6. Securities (AFS/HTM) & 1-4 Family / RMBS",
+        sub_ov, sub_c, sub_a, sub_e, sub_l, sub_s = st.tabs([
+            "1. Overview & 5-Gate Scorecard",
+            "2. C — Capital Adequacy",
+            "3. A — Asset Quality & CRE",
+            "4. E — Earnings & Efficiency",
+            "5. L — Liquidity & Funding",
+            "6. S — Sensitivity to Market Risk",
         ])
 
-        # SUB-TAB 1: 5 KEY TROUBLED-BANK METRICS FOCAL POINT + BALANCE SHEET
-        with sub1:
+        # SUB-TAB 1: OVERVIEW & 5-GATE SCORECARD
+        with sub_ov:
             latest = hist.iloc[-1]
             addr_parts = [
                 str(bank_meta["street_address"])
@@ -1038,16 +1087,21 @@ with tab2:
             unrl_lbl, unrl_col = metric_status(latest["unrl_gl_cet1_pct"], lambda x: x < -25, lambda x: x < -50)
             t5.metric("5. Unrl G/L / CET1", fmt_pct(latest["unrl_gl_cet1_pct"], 1), unrl_lbl, delta_color=unrl_col)
 
+            scor_val = latest.get("scor_proxy", float("nan"))
+            scor_lbl, scor_col = metric_status(scor_val, lambda x: x >= 50.0, lambda x: x >= 75.0)
+            scor_disp = f"{scor_val:.1f}" if pd.notna(scor_val) else "N/A"
+
             st.markdown(
-                f'<div class="sla-focal-label">Balance Sheet &amp; Earnings Snapshot ({latest["report_date"]})</div>',
+                f'<div class="sla-focal-label">Balance Sheet, Earnings &amp; SCOR Snapshot ({latest["report_date"]})</div>',
                 unsafe_allow_html=True,
             )
-            k1, k2, k3, k4, k5 = st.columns(5)
+            k1, k2, k3, k4, k5, k6 = st.columns(6)
             k1.metric("Total Assets", f"${latest['assets_m']:,.1f} M")
             k2.metric("Total Liabilities", f"${latest['liabilities_m']:,.1f} M")
             k3.metric("Total Equity", f"${latest['equity_m']:,.1f} M")
             k4.metric("Total Deposits", f"${latest['deposits_m']:,.1f} M")
             k5.metric("Annualized ROA", fmt_pct(latest["roa_pct"], 2))
+            k6.metric("SCOR Proxy (0–100)", scor_disp, scor_lbl, delta_color=scor_col)
 
             if bhc_latest_row is not None:
                 st.caption(
@@ -1095,6 +1149,13 @@ with tab2:
                     "Watch Threshold": "< -25.0%",
                     "Severe / Regulatory Trigger": "< -50.0% / < -100.0% (Full Erosion)",
                     "Status": unrl_lbl,
+                },
+                {
+                    "Key Troubled-Bank Metric": "6. FDIC SCOR Proxy (12-Factor Index)",
+                    "Latest Value": scor_disp,
+                    "Watch Threshold": "≥ 50.0",
+                    "Severe / Regulatory Trigger": "≥ 75.0 (High 1-Yr Downgrade Risk)",
+                    "Status": scor_lbl,
                 },
             ])
             st.dataframe(scorecard_df, use_container_width=True, hide_index=True)
@@ -1159,8 +1220,8 @@ with tab2:
                 fig_bs.update_traces(line=dict(width=3), marker=dict(size=7))
                 st.plotly_chart(style_sla_chart(fig_bs), use_container_width=True)
 
-        # SUB-TAB 2: CAPITAL, PCA LEVERAGE & SOLVENCY Z-SCORES
-        with sub2:
+        # SUB-TAB 2: C — CAPITAL ADEQUACY & SOLVENCY SCORES
+        with sub_c:
             r1c1, r1c2 = st.columns(2)
             with r1c1:
                 plot_box(
@@ -1202,6 +1263,30 @@ with tab2:
             r2c1, r2c2 = st.columns(2)
             with r2c1:
                 plot_box(
+                    "total_rbc_pct",
+                    "Total Risk-Based Capital Ratio (%)",
+                    "Total RBC (%)",
+                    PASTEL_PRIMARY_PALETTE[4],
+                    [
+                        (10.0, "10.0% Well Capitalized", "dash", SLATE_BLUE),
+                        (8.0, "8.0% Adequately Capitalized", "dot", CHARCOAL),
+                    ],
+                )
+            with r2c2:
+                plot_box(
+                    "scor_proxy",
+                    "FDIC SCOR Proxy — 12-Factor Downgrade Risk Index (0–100)",
+                    "SCOR Proxy",
+                    PASTEL_PRIMARY_PALETTE[1],
+                    [
+                        (50.0, "50.0 Watch Threshold", "dash", SLATE_BLUE),
+                        (75.0, "75.0 High Downgrade Risk", "dot", "#B91C1C"),
+                    ],
+                )
+
+            r3c1, r3c2 = st.columns(2)
+            with r3c1:
+                plot_box(
                     "composite_camels_z",
                     "Composite CAMELS Z-Score (Peer Multi-Factor)",
                     "Composite Z",
@@ -1211,7 +1296,28 @@ with tab2:
                         (2.00, "+2.00 Acute Distress", "dot", CHARCOAL),
                     ],
                 )
-            with r2c2:
+            with r3c2:
+                plot_box(
+                    "bank_z_score",
+                    "Bank Z-Score (Distance to Default)",
+                    "Bank Z-Score",
+                    PASTEL_PRIMARY_PALETTE[3],
+                    [(10.0, "< 10.0 Thin Cushion", "dash", CHARCOAL)],
+                )
+
+            r4c1, r4c2 = st.columns(2)
+            with r4c1:
+                plot_box(
+                    "altman_z_prime",
+                    "Modified Altman Z''-Score",
+                    "Altman Z''",
+                    PASTEL_PRIMARY_PALETTE[2],
+                    [
+                        (2.60, "2.60 Safe Zone", "dash", SLATE_BLUE),
+                        (1.10, "1.10 Distress Zone", "dot", CHARCOAL),
+                    ],
+                )
+            with r4c2:
                 plot_box(
                     "cet1_pct",
                     "Common Equity Tier 1 (CET1) Ratio (%)",
@@ -1223,29 +1329,148 @@ with tab2:
                     ],
                 )
 
-            r3c1, r3c2 = st.columns(2)
-            with r3c1:
+        # SUB-TAB 3: A — ASSET QUALITY & CRE CONCENTRATIONS
+        with sub_a:
+            cr1c1, cr1c2 = st.columns(2)
+            with cr1c1:
                 plot_box(
-                    "bank_z_score",
-                    "Bank Z-Score (Distance to Default)",
-                    "Bank Z-Score",
-                    PASTEL_PRIMARY_PALETTE[3],
-                    [(10.0, "< 10.0 Thin Cushion", "dash", CHARCOAL)],
+                    "texas_pct",
+                    "Texas Ratio (%) — Tangible Equity + ACL",
+                    "Texas Ratio (%)",
+                    PASTEL_PRIMARY_PALETTE[1],
+                    [
+                        (50.0, "50% Elevated Strain", "dash", SLATE_BLUE),
+                        (100.0, "100% High Failure Risk", "dot", CHARCOAL),
+                    ],
                 )
-            with r3c2:
+            with cr1c2:
                 plot_box(
-                    "altman_z_prime",
-                    "Modified Altman Z''-Score",
-                    "Altman Z''",
+                    "npa_pct",
+                    "Noncurrent Assets / Total Assets (%)",
+                    "Noncurrent / Assets (%)",
                     PASTEL_PRIMARY_PALETTE[2],
                     [
-                        (2.60, "2.60 Safe Zone", "dash", SLATE_BLUE),
-                        (1.10, "1.10 Distress Zone", "dot", CHARCOAL),
+                        (2.0, "2.0% Stress", "dash", SLATE_BLUE),
+                        (5.0, "5.0% Severe Distress", "dot", CHARCOAL),
                     ],
                 )
 
-        # SUB-TAB 3: LIQUIDITY, DEPOSITS & WHOLESALE FUNDING
-        with sub3:
+            cr2c1, cr2c2 = st.columns(2)
+            with cr2c1:
+                plot_box(
+                    "cre_pct",
+                    "CRE Concentration / (Tier 1 + ACL) (%)",
+                    "CRE / Cap (%)",
+                    PASTEL_PRIMARY_PALETTE[3],
+                    [(300.0, "300% FIL-104-2006 Guidance", "dash", CHARCOAL)],
+                )
+            with cr2c2:
+                plot_box(
+                    "cd_pct",
+                    "Construction & Development (C&D) / (Tier 1 + ACL) (%)",
+                    "C&D / Cap (%)",
+                    PASTEL_PRIMARY_PALETTE[1],
+                    [(100.0, "100% FIL-104-2006 C&D Screen", "dash", CHARCOAL)],
+                )
+
+            cr3c1, cr3c2 = st.columns(2)
+            with cr3c1:
+                plot_box(
+                    "cre_3yr_growth_pct",
+                    "3-Year (12Q) CRE Loan Growth (%)",
+                    "3Y CRE Growth (%)",
+                    PASTEL_PRIMARY_PALETTE[0],
+                    [(50.0, "50% FIL-104-2006 Rapid Growth", "dash", CHARCOAL)],
+                )
+            with cr3c2:
+                plot_box(
+                    "nco_pct",
+                    "Annualized Net Charge-Off Rate (% of Loans)",
+                    "Net Charge-Offs (%)",
+                    PASTEL_PRIMARY_PALETTE[1],
+                    [(1.0, "1.0% Elevated Credit Loss", "dash", CHARCOAL)],
+                )
+
+            cr4c1, cr4c2 = st.columns(2)
+            with cr4c1:
+                plot_box(
+                    "z_hist_npl",
+                    "12-Quarter Rolling NPL Z-Score",
+                    "Rolling Z (SD)",
+                    PASTEL_PRIMARY_PALETTE[1],
+                    [(2.00, "+2.00 SD Credit Break", "dash", CHARCOAL)],
+                )
+            with cr4c2:
+                plot_box(
+                    "acl_cov_pct",
+                    "Allowance for Credit Losses (ACL) / NPLs (%)",
+                    "ACL / NPL (%)",
+                    PASTEL_PRIMARY_PALETTE[4],
+                    [(100.0, "100% Full Reserve Coverage", "dash", SLATE_BLUE)],
+                )
+
+            cr5c1, cr5c2 = st.columns(2)
+            with cr5c1:
+                plot_box(
+                    "ndfi_m",
+                    "Loans to Nondepository Financial Institutions ($ Millions)",
+                    "NDFI Loans ($M)",
+                    PASTEL_PRIMARY_PALETTE[0],
+                )
+            with cr5c2:
+                plot_box(
+                    "ndfi_cap_pct",
+                    "NDFI Loans / (Tier 1 Capital + ACL) (%)",
+                    "NDFI / Cap (%)",
+                    PASTEL_PRIMARY_PALETTE[1],
+                    [(100.0, "100% Capital Concentration", "dash", CHARCOAL)],
+                )
+
+        # SUB-TAB 4: E — EARNINGS & EFFICIENCY
+        with sub_e:
+            e1c1, e1c2 = st.columns(2)
+            with e1c1:
+                plot_box(
+                    "roa_pct",
+                    "Annualized Return on Assets — ROA (%)",
+                    "ROA (%)",
+                    PASTEL_PRIMARY_PALETTE[3],
+                    [
+                        (1.0, "1.0% Strong CAMELS Benchmark", "dash", SLATE_BLUE),
+                        (0.5, "0.5% Weak Earnings Watch", "dot", CHARCOAL),
+                        (0.0, "0.0% Breakeven", "dot", "#B91C1C"),
+                    ],
+                )
+            with e1c2:
+                plot_box(
+                    "nim_pct",
+                    "Annualized Net Interest Margin — NIM (%)",
+                    "NIM (%)",
+                    PASTEL_PRIMARY_PALETTE[0],
+                )
+
+            e2c1, e2c2 = st.columns(2)
+            with e2c1:
+                plot_box(
+                    "efficiency_pct",
+                    "Efficiency Ratio (%) — Noninterest Expense / Total Revenue",
+                    "Efficiency Ratio (%)",
+                    PASTEL_PRIMARY_PALETTE[2],
+                    [
+                        (65.0, "65% Strong Benchmark", "dash", SLATE_BLUE),
+                        (80.0, "80% Weak Operating Efficiency", "dot", "#B91C1C"),
+                    ],
+                )
+            with e2c2:
+                plot_box(
+                    "cod_pct",
+                    "Annualized Cost of Deposits (%)",
+                    "Cost of Deposits (%)",
+                    PASTEL_PRIMARY_PALETTE[1],
+                )
+
+        # SUB-TAB 5: L — LIQUIDITY & FUNDING
+        with sub_l:
             l1c1, l1c2 = st.columns(2)
             with l1c1:
                 plot_box(
@@ -1296,15 +1521,26 @@ with tab2:
                 st.plotly_chart(style_sla_chart(fig_liq), use_container_width=True)
             with l2c2:
                 plot_box(
+                    "ltd_pct",
+                    "Loans-to-Deposits Ratio (%)",
+                    "Loans / Deposits (%)",
+                    PASTEL_PRIMARY_PALETTE[2],
+                    [
+                        (90.0, "90% Funding Stretch", "dash", SLATE_BLUE),
+                        (100.0, "100% Fully Loaned-Up", "dot", CHARCOAL),
+                    ],
+                )
+
+            l3c1, l3c2 = st.columns(2)
+            with l3c1:
+                plot_box(
                     "brokered_pct",
                     "Brokered Deposits / Total Deposits (%)",
                     "Brokered (%)",
                     PASTEL_PRIMARY_PALETTE[2],
                     [(15.0, "15% Wholesale Reliance Watch", "dash", SLATE_BLUE)],
                 )
-
-            l3c1, l3c2 = st.columns(2)
-            with l3c1:
+            with l3c2:
                 plot_box(
                     "fhlb_assets_pct",
                     "FHLB Advances / Total Assets (%)",
@@ -1315,9 +1551,19 @@ with tab2:
                         (20.0, "20% Liquidity Strain Watch", "dot", CHARCOAL),
                     ],
                 )
-            with l3c2:
+
+            l4c1, l4c2 = st.columns(2)
+            with l4c1:
+                plot_box(
+                    "liquid_ratio_pct",
+                    "Liquid Assets / Total Assets (%)",
+                    "Liquid / Assets (%)",
+                    PASTEL_PRIMARY_PALETTE[3],
+                    [(12.0, "12% Thin Liquidity Watch", "dash", CHARCOAL)],
+                )
+            with l4c2:
                 if hist["repos_m"].dropna().empty and hist["rev_repos_m"].dropna().empty:
-                    st.info("**Repos & Reverse Repos ($M):** Re-run `2_build_database-v2.py` to populate RC 14.b / 3.b.")
+                    st.info("**Repos & Reverse Repos ($M):** Re-run `2_build_database.py` to populate RC 14.b / 3.b.")
                 else:
                     repo_df = hist.rename(columns={
                         "repos_m": "Repos / Liabilities ($M)",
@@ -1335,119 +1581,8 @@ with tab2:
                     fig_repo.update_traces(line=dict(width=3), marker=dict(size=7))
                     st.plotly_chart(style_sla_chart(fig_repo), use_container_width=True)
 
-        # SUB-TAB 4: CREDIT QUALITY & CRE EXPOSURE
-        with sub4:
-            cr1c1, cr1c2 = st.columns(2)
-            with cr1c1:
-                plot_box(
-                    "texas_pct",
-                    "Texas Ratio (%) — Tangible Equity + ACL",
-                    "Texas Ratio (%)",
-                    PASTEL_PRIMARY_PALETTE[1],
-                    [
-                        (50.0, "50% Elevated Strain", "dash", SLATE_BLUE),
-                        (100.0, "100% High Failure Risk", "dot", CHARCOAL),
-                    ],
-                )
-            with cr1c2:
-                plot_box(
-                    "npa_pct",
-                    "Noncurrent Assets / Total Assets (%)",
-                    "Noncurrent / Assets (%)",
-                    PASTEL_PRIMARY_PALETTE[2],
-                    [
-                        (2.0, "2.0% Stress", "dash", SLATE_BLUE),
-                        (5.0, "5.0% Severe Distress", "dot", CHARCOAL),
-                    ],
-                )
-
-            cr2c1, cr2c2 = st.columns(2)
-            with cr2c1:
-                plot_box(
-                    "cre_pct",
-                    "CRE Concentration / (Tier 1 + ACL) (%)",
-                    "CRE / Cap (%)",
-                    PASTEL_PRIMARY_PALETTE[3],
-                    [(300.0, "300% FIL-104-2006 Guidance", "dash", CHARCOAL)],
-                )
-            with cr2c2:
-                plot_box(
-                    "cre_3yr_growth_pct",
-                    "3-Year (12Q) CRE Loan Growth (%)",
-                    "3Y CRE Growth (%)",
-                    PASTEL_PRIMARY_PALETTE[0],
-                    [(50.0, "50% FIL-104-2006 Rapid Growth", "dash", CHARCOAL)],
-                )
-
-            cr3c1, cr3c2 = st.columns(2)
-            with cr3c1:
-                plot_box(
-                    "z_hist_npl",
-                    "12-Quarter Rolling NPL Z-Score",
-                    "Rolling Z (SD)",
-                    PASTEL_PRIMARY_PALETTE[1],
-                    [(2.00, "+2.00 SD Credit Break", "dash", CHARCOAL)],
-                )
-            with cr3c2:
-                plot_box(
-                    "acl_cov_pct",
-                    "Allowance for Credit Losses (ACL) / NPLs (%)",
-                    "ACL / NPL (%)",
-                    PASTEL_PRIMARY_PALETTE[4],
-                    [(100.0, "100% Full Reserve Coverage", "dash", SLATE_BLUE)],
-                )
-
-        # SUB-TAB 5: NDFI, LENDING & PROFITABILITY
-        with sub5:
-            n1c1, n1c2 = st.columns(2)
-            with n1c1:
-                plot_box(
-                    "ndfi_m",
-                    "Loans to Nondepository Financial Institutions ($ Millions)",
-                    "NDFI Loans ($M)",
-                    PASTEL_PRIMARY_PALETTE[0],
-                )
-            with n1c2:
-                plot_box(
-                    "ndfi_cap_pct",
-                    "NDFI Loans / (Tier 1 Capital + ACL) (%)",
-                    "NDFI / Cap (%)",
-                    PASTEL_PRIMARY_PALETTE[1],
-                    [(100.0, "100% Capital Concentration", "dash", CHARCOAL)],
-                )
-
-            n2c1, n2c2 = st.columns(2)
-            with n2c1:
-                plot_box(
-                    "ltd_pct",
-                    "Loans-to-Deposits Ratio (%)",
-                    "Loans / Deposits (%)",
-                    PASTEL_PRIMARY_PALETTE[2],
-                    [
-                        (90.0, "90% Funding Stretch", "dash", SLATE_BLUE),
-                        (100.0, "100% Fully Loaned-Up", "dot", CHARCOAL),
-                    ],
-                )
-            with n2c2:
-                prof_df = hist.rename(columns={
-                    "nim_pct": "Net Interest Margin (%)",
-                    "roa_pct": "Annualized ROA (%)",
-                })
-                fig_prof = px.line(
-                    prof_df,
-                    x="report_date",
-                    y=["Net Interest Margin (%)", "Annualized ROA (%)"],
-                    markers=True,
-                    color_discrete_sequence=[PASTEL_PRIMARY_PALETTE[0], PASTEL_PRIMARY_PALETTE[3]],
-                    title="Earnings Trajectory: Net Interest Margin & ROA (%)",
-                    labels={"value": "Percentage (%)", "report_date": "Quarter", "variable": "Metric"},
-                )
-                fig_prof.add_hline(y=0.0, line_dash="dash", line_color=CHARCOAL)
-                fig_prof.update_traces(line=dict(width=3), marker=dict(size=7))
-                st.plotly_chart(style_sla_chart(fig_prof), use_container_width=True)
-
-        # SUB-TAB 6: SECURITIES (AFS/HTM) & 1-4 FAMILY / RMBS
-        with sub6:
+        # SUB-TAB 6: S — SENSITIVITY TO MARKET RISK
+        with sub_s:
             s1c1, s1c2 = st.columns(2)
             with s1c1:
                 gl_df = hist.rename(columns={
