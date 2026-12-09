@@ -755,8 +755,8 @@ with tab1:
                 unsafe_allow_html=True,
             )
             flow_img_path = find_asset([
-                "bank_failure_screening_flow.jpg",
-                "assets/bank_failure_screening_flow.jpg",
+                "bank_failure_screening_flow.jpeg",
+                "assets/bank_failure_screening_flow.jpeg",
             ])
             if flow_img_path:
                 st.image(
@@ -766,7 +766,7 @@ with tab1:
                 )
             else:
                 st.warning(
-                    "Decision flow diagram 'bank_failure_screening_flow.png' not found in root or assets/."
+                    "Decision flow diagram 'bank_failure_screening_flow.jpeg' not found in root or assets/."
                 )
 
         with col_gloss:
