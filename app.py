@@ -747,34 +747,34 @@ with tab1:
     with st.expander(
         "Metric Glossary, 5 Key Troubled-Bank Indicators & Screening Methodology"
     ):
-        st.markdown(
-            f"### {ICON_GEAR}Bank Failure Screening Process: Regulatory Decision Flow",
-            unsafe_allow_html=True,
-        )
-        flow_img_path = find_asset([
-            "bank_failure_screening_flow.png",
-            "assets/bank_failure_screening_flow.png",
-        ])
-        if flow_img_path:
-            st.image(
-                flow_img_path,
-                caption="Short Line Advisors — Bank Failure Screening Process Decision Flow (FFIEC Call Reports)",
-                use_container_width=True,
-            )
-        else:
-            st.warning(
-                "Decision flow diagram asset 'bank_failure_screening_flow.png' not found in root or assets/."
-            )
+        col_flow, col_gloss = st.columns([1.0, 1.35], gap="large")
 
-        st.divider()
+        with col_flow:
+            st.markdown(
+                f"### {ICON_GEAR}Bank Failure Screening Process",
+                unsafe_allow_html=True,
+            )
+            flow_img_path = find_asset([
+                "bank_failure_screening_flow.png",
+                "assets/bank_failure_screening_flow.png",
+            ])
+            if flow_img_path:
+                st.image(
+                    flow_img_path,
+                    caption="Short Line Advisors — Regulatory Decision Flow (FFIEC Call Reports)",
+                    use_container_width=True,
+                )
+            else:
+                st.warning(
+                    "Decision flow diagram 'bank_failure_screening_flow.png' not found in root or assets/."
+                )
 
-        st.markdown(
-            f"### {ICON_GEAR}The 5 Core Regulatory Troubled-Bank Indicators",
-            unsafe_allow_html=True,
-        )
-        
-        
-        st.markdown("""
+        with col_gloss:
+            st.markdown(
+                f"### {ICON_GEAR}The 5 Core Regulatory Troubled-Bank Indicators",
+                unsafe_allow_html=True,
+            )
+            st.markdown("""
 1. **Texas Ratio (%):** `(Nonaccrual Loans + 90+ DPD + OREO) / (Tangible Equity + Allowance for Credit Losses)`. *Thresholds:* **> 50%** Watch; **> 100%** Severe failure risk.
 2. **Tier 1 Leverage Ratio (%):** `Tier 1 Capital / Average Total Assets` (Schedule RC-R `7204`). *PCA Thresholds:* **< 5.0%** below Well Capitalized; **< 4.0%** Undercapitalized; **≤ 2.0%** Critically Undercapitalized.
 3. **Noncurrent Assets / Total Assets (%):** `(Nonaccrual Loans + 90+ DPD + OREO) / Total Assets`. *Thresholds:* **> 2.0%** Watch; **> 5.0%** Severe asset quality deterioration.
@@ -792,6 +792,7 @@ with tab1:
 * **Bank Z-Score:** `(ROA + Equity/Assets) / StdDev(ROA)`. *Signal:* **< 10.0** indicates a thin earnings/capital shock buffer.
 * **Altman Z'':** Modified 4-factor Altman score. *Signal:* **< 1.10** Distress Zone; **1.10–2.60** Grey Zone; **> 2.60** Safe Zone.
 """)
+
 
 # ==========================================
 # TAB 2: SINGLE-BANK 12Q HISTORICAL TRAJECTORY
