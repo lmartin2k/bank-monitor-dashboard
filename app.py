@@ -659,6 +659,10 @@ with tab1:
             "background-color: #FEF3C7; color: #C2410C; font-family: 'Inter',"
             " sans-serif; font-weight: 700;"
         )
+        CRITICAL = (
+            "background-color: #991B1B; color: #FFFFFF; font-family: 'Inter',"
+            " sans-serif; font-weight: 700;"
+        )
 
         styles = pd.DataFrame(NORMAL, index=df.index, columns=df.columns)
 
@@ -671,6 +675,7 @@ with tab1:
             v = pd.to_numeric(df["Tier 1 Lev (%)"], errors="coerce")
             styles.loc[v < 5.0, "Tier 1 Lev (%)"] = MODERATE
             styles.loc[v < 4.0, "Tier 1 Lev (%)"] = SEVERE
+            styles.loc[v <= 2.0, "Tier 1 Lev (%)"] = CRITICAL
 
         if "Noncurr / Assets (%)" in df.columns:
             v = pd.to_numeric(df["Noncurr / Assets (%)"], errors="coerce")
