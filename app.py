@@ -755,8 +755,8 @@ with tab1:
                 unsafe_allow_html=True,
             )
             flow_img_path = find_asset([
-                "bank_failure_screening_flow.png",
-                "assets/bank_failure_screening_flow.png",
+                "bank_failure_screening_flow.jpg",
+                "assets/bank_failure_screening_flow.jpg",
             ])
             if flow_img_path:
                 st.image(
