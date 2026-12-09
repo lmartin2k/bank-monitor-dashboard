@@ -71,6 +71,7 @@ def build_call_report_data():
         rcb = load_schedule(q_folder, "Schedule RCB")
         rcc = load_schedule(q_folder, "Schedule RCC")
         rce = load_schedule(q_folder, "Schedule RCE")
+        rcl = load_schedule(q_folder, "Schedule RCL")
         rcm = load_schedule(q_folder, "Schedule RCM")
         rcn = load_schedule(q_folder, "Schedule RCN")
         rco = load_schedule(q_folder, "Schedule RCO")
@@ -110,7 +111,7 @@ def build_call_report_data():
         if "IDRSSD" in df.columns:
             df.drop(columns=["IDRSSD"], inplace=True)
 
-        for sched in [rc, rcb, rcc, rce, rcm, rcn, rco, rcr, ri]:
+        for sched in [rc, rcb, rcc, rce, rcl, rcm, rcn, rco, rcr, ri]:
             if not sched.empty and "IDRSSD" in sched.columns:
                 sched_clean = sched.copy()
                 sched_clean.columns = [str(c).strip() for c in sched_clean.columns]
@@ -154,7 +155,7 @@ def build_call_report_data():
         # Liquidity, Deposits & Wholesale Funding (RC, RC-E, RC-M, RC-O)
         df["cash_and_due"] = get_col(df, "RCFD0010", "RCON0010") + get_col(df, "RCFD0071", "RCON0071")
         df["total_securities"] = get_col(df, "RCFD1754", "RCON1754") + get_col(df, "RCFD1773", "RCON1773")
-        df["total_deposits"] = get_col(df, "RCFD2200", "RCON2200")
+        df["total_deposits"] = get_col(df, "", "RCON2200") + get_col(df, "", "RCFN2200")
         df["brokered_deposits"] = get_col(df, "", "RCON2365")
 
         # Schedule RC-E Brokered Deposit Maturity Rollover Wall (<= 1 Year) & Reciprocal Deposits
@@ -207,6 +208,17 @@ def build_call_report_data():
         # AFS: Fair Value (1773) - Amortized Cost (1772)
         # HTM: Fair Value (1771) - Amortized Cost (1754)
         df["ndfi_loans"] = get_col(df, "RCFDJ454", "RCONJ454")
+        
+        # Schedule RC-C Part I, Memo 10 (NDFI by Type, effective Q4 2024)
+        df["ndfi_mortgage"] = get_col(df, "RCFDPV05", "RCONPV05", default_zero=False)
+        df["ndfi_business"] = get_col(df, "RCFDPV06", "RCONPV06", default_zero=False)
+        df["ndfi_pe"]       = get_col(df, "RCFDPV07", "RCONPV07", default_zero=False)
+        df["ndfi_consumer"] = get_col(df, "RCFDPV08", "RCONPV08", default_zero=False)
+        df["ndfi_other"]    = get_col(df, "RCFDPV09", "RCONPV09", default_zero=False)
+
+        # Schedule RC-L, Item 1.e.(3) (Total Unused Commitments to NDFIs, effective Q4 2024)
+        df["ndfi_unused_commitments"] = get_col(df, "RCFDPV11", "RCONPV11", default_zero=False)
+        
         df["afs_unrealized_gl"] = get_col(df, "RCFD1773", "RCON1773") - get_col(
             df, "RCFD1772", "RCON1772"
         )
@@ -310,6 +322,12 @@ def build_call_report_data():
             "uninsured_deposits",
             "insured_deposits",
             "ndfi_loans",
+            "ndfi_mortgage", 
+            "ndfi_business", 
+            "ndfi_pe", 
+            "ndfi_consumer", 
+            "ndfi_other", 
+            "ndfi_unused_commitments",
             "afs_unrealized_gl",
             "htm_unrealized_gl",
             "total_unrealized_gl",
@@ -382,6 +400,18 @@ def build_call_report_data():
     )
     full_df["nco_rate"] = full_df["net_charge_offs_ann"] / loans
     full_df["cre_to_tier1_plus_acl"] = full_df["cre_loans"] / t1_plus_acl
+    ndfi_base = full_df["ndfi_loans"].replace(0, np.nan)
+
+    full_df["ndfi_to_equity"]         = full_df["ndfi_loans"] / full_df["total_equity"].replace(0, np.nan)
+    full_df["ndfi_mortgage_pct"]      = full_df["ndfi_mortgage"] / ndfi_base
+    full_df["ndfi_business_pct"]      = full_df["ndfi_business"] / ndfi_base
+    full_df["ndfi_pe_pct"]            = full_df["ndfi_pe"] / ndfi_base
+    full_df["ndfi_consumer_pct"]      = full_df["ndfi_consumer"] / ndfi_base
+    full_df["ndfi_other_pct"]         = full_df["ndfi_other"] / ndfi_base
+    full_df["ndfi_total_exp_to_cap"]  = (
+        full_df["ndfi_loans"].fillna(0) + full_df["ndfi_unused_commitments"].fillna(0)
+    ) / t1_plus_acl
+    
     full_df["cd_to_tier1_plus_acl"] = full_df["cd_loans"] / t1_plus_acl
     total_rev_ann = (
         full_df["net_interest_inc_ann"].fillna(0) + full_df["noninterest_inc_ann"].fillna(0)
@@ -462,14 +492,16 @@ def build_call_report_data():
 
     # Composite CAMELS Distress Z-Score (Higher positive = greater distress)
     cap_z = full_df["z_peer_cet1"].fillna(full_df["z_peer_leverage"])
-    full_df["composite_camels_z"] = (
-        -cap_z
-        + full_df["z_peer_npa"]
-        + full_df["z_peer_texas"]
-        - full_df["z_peer_roa"]
-        - full_df["z_peer_liquidity"]
-        + full_df["z_peer_uninsured"]
-    ) / 6.0
+    camels_components = pd.concat([
+        -cap_z,
+        full_df["z_peer_npa"],
+        full_df["z_peer_texas"],
+        -full_df["z_peer_roa"],
+        -full_df["z_peer_liquidity"],
+        full_df["z_peer_uninsured"],
+    ], axis=1)
+    full_df["composite_camels_z"] = camels_components.mean(axis=1, skipna=True)
+    full_df["camels_z_components"] = camels_components.notna().sum(axis=1)
 
     # Methodology 3B: Bank-Specific 12-Quarter Rolling Z-Scores (with volatility floor & [-10, 10] clip)
     def calc_rolling_z(series, min_std=0.001):

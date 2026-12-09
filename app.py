@@ -591,6 +591,9 @@ with tab1:
     scor_sql = safe_col_sql(
         avail_cols, "scor_proxy_score", "ROUND(m.scor_proxy_score, 1)", "NULL"
     )
+    camels_n_sql = safe_col_sql(
+        avail_cols, "camels_z_components", "m.camels_z_components", "NULL"
+    )
 
     order_map = {
         "Composite CAMELS Z (High)": "m.composite_camels_z DESC",
@@ -627,7 +630,9 @@ with tab1:
                ROUND(m.altman_z_prime, 2) AS "Altman Z''",
                ROUND(m.z_hist_npl, 2) AS "12Q NPL Z",
                {scor_sql} AS "SCOR Proxy",
-               ROUND(m.composite_camels_z, 2) AS "CAMELS Z"
+               ROUND(m.composite_camels_z, 2) AS "CAMELS Z",
+               {camels_n_sql} AS "CAMELS N"
+               
         FROM quarterly_metrics m
         JOIN banks b ON m.rssd_id = b.rssd_id
         WHERE m.report_date = ?
@@ -738,6 +743,11 @@ with tab1:
             v = pd.to_numeric(df["CAMELS Z"], errors="coerce")
             styles.loc[v > 1.50, "CAMELS Z"] = MODERATE
             styles.loc[v > 2.00, "CAMELS Z"] = SEVERE
+            
+        if "CAMELS N" in df.columns:
+            v = pd.to_numeric(df["CAMELS N"], errors="coerce")
+            styles.loc[v < 6, "CAMELS N"] = MODERATE
+            styles.loc[v < 4, "CAMELS N"] = SEVERE
 
         return styles
 
@@ -759,6 +769,7 @@ with tab1:
             "12Q NPL Z": "{:.2f}",
             "SCOR Proxy": "{:.1f}",
             "CAMELS Z": "{:.2f}",
+            "CAMELS N": "{:.0f}/6",
         },
         na_rep="—",
     )
@@ -901,6 +912,31 @@ with tab2:
     liq_ratio_expr = safe_col_sql(
         avail_cols, "liquid_assets_ratio", "liquid_assets_ratio * 100", "NULL"
     )
+    ndfi_eq_expr = safe_col_sql(
+        avail_cols, "ndfi_to_equity", "ndfi_to_equity * 100", "NULL"
+    )
+    ndfi_mort_expr = safe_col_sql(
+        avail_cols, "ndfi_mortgage_pct", "ndfi_mortgage_pct * 100", "NULL"
+    )
+    ndfi_biz_expr = safe_col_sql(
+        avail_cols, "ndfi_business_pct", "ndfi_business_pct * 100", "NULL"
+    )
+    ndfi_pe_expr = safe_col_sql(
+        avail_cols, "ndfi_pe_pct", "ndfi_pe_pct * 100", "NULL"
+    )
+    ndfi_cons_expr = safe_col_sql(
+        avail_cols, "ndfi_consumer_pct", "ndfi_consumer_pct * 100", "NULL"
+    )
+    ndfi_oth_expr = safe_col_sql(
+        avail_cols, "ndfi_other_pct", "ndfi_other_pct * 100", "NULL"
+    )
+    ndfi_unused_expr = safe_col_sql(
+        avail_cols, "ndfi_unused_commitments", "ndfi_unused_commitments / 1000.0", "NULL"
+    )
+    ndfi_tot_exp_expr = safe_col_sql(
+        avail_cols, "ndfi_total_exp_to_cap", "ndfi_total_exp_to_cap * 100", "NULL"
+    )
+
 
     hist = run_query(
         f"""
@@ -938,6 +974,14 @@ with tab2:
                {cd_cap_expr} AS cd_pct,
                {cre_3yr_expr} AS cre_3yr_growth_pct,
                ndfi_loans / 1000.0 AS ndfi_m,
+               {ndfi_unused_expr} AS ndfi_unused_m,
+               {ndfi_eq_expr} AS ndfi_equity_pct,
+               {ndfi_tot_exp_expr} AS ndfi_tot_exp_cap_pct,
+               {ndfi_mort_expr} AS ndfi_mortgage_pct,
+               {ndfi_biz_expr} AS ndfi_business_pct,
+               {ndfi_pe_expr} AS ndfi_pe_pct,
+               {ndfi_cons_expr} AS ndfi_consumer_pct,
+               {ndfi_oth_expr} AS ndfi_other_pct,               
                (ndfi_loans / NULLIF(tier1_capital + acl_loans, 0)) * 100 AS ndfi_cap_pct,
                afs_unrealized_gl / 1000.0 AS afs_gl_m,
                htm_unrealized_gl / 1000.0 AS htm_gl_m,
@@ -1343,6 +1387,7 @@ with tab2:
                         (100.0, "100% High Failure Risk", "dot", CHARCOAL),
                     ],
                 )
+                             
             with cr1c2:
                 plot_box(
                     "npa_pct",
@@ -1410,13 +1455,30 @@ with tab2:
                 )
 
             cr5c1, cr5c2 = st.columns(2)
+
             with cr5c1:
-                plot_box(
-                    "ndfi_m",
-                    "Loans to Nondepository Financial Institutions ($ Millions)",
-                    "NDFI Loans ($M)",
-                    PASTEL_PRIMARY_PALETTE[0],
-                )
+                if hist["ndfi_m"].dropna().empty and hist["ndfi_unused_m"].dropna().empty:
+                    st.info("**NDFI Funded Loans & Unused Commitments ($M):** Not reported.")
+                else:
+                    ndfi_vol_df = hist.rename(columns={
+                        "ndfi_m": "Funded NDFI Loans ($M)",
+                        "ndfi_unused_m": "Unused NDFI Commitments ($M)",
+                    })
+                    y_ndfi_cols = ["Funded NDFI Loans ($M)"]
+                    if not hist["ndfi_unused_m"].dropna().empty:
+                        y_ndfi_cols.append("Unused NDFI Commitments ($M)")
+                    fig_ndfi_vol = px.line(
+                        ndfi_vol_df,
+                        x="report_date",
+                        y=y_ndfi_cols,
+                        markers=True,
+                        color_discrete_sequence=[PASTEL_PRIMARY_PALETTE[0], PASTEL_PRIMARY_PALETTE[1]],
+                        title="NDFI Funded Loans vs. Unused Commitments ($ Millions)",
+                        labels={"value": "$ Millions", "report_date": "Quarter", "variable": "Exposure"},
+                    )
+                    fig_ndfi_vol.update_traces(line=dict(width=3), marker=dict(size=7))
+                    st.plotly_chart(style_sla_chart(fig_ndfi_vol), use_container_width=True)            
+
             with cr5c2:
                 plot_box(
                     "ndfi_cap_pct",
@@ -1425,6 +1487,56 @@ with tab2:
                     PASTEL_PRIMARY_PALETTE[1],
                     [(100.0, "100% Capital Concentration", "dash", CHARCOAL)],
                 )
+
+            ndfi_mix_cols = [
+                "ndfi_mortgage_pct",
+                "ndfi_business_pct",
+                "ndfi_pe_pct",
+                "ndfi_consumer_pct",
+                "ndfi_other_pct",
+            ]
+            mix_df = hist.dropna(subset=ndfi_mix_cols, how="all").rename(columns={
+                "ndfi_mortgage_pct": "Mortgage NDFI (%)",
+                "ndfi_business_pct": "Business NDFI (%)",
+                "ndfi_pe_pct": "Pvt. Equity NDFI (%)",
+                "ndfi_consumer_pct": "Consumer NDFI (%)",
+                "ndfi_other_pct": "Other NDFI (%)",
+            })
+            if mix_df.empty:
+                st.info(
+                    "**NDFI Loans by Type (% of Total NDFI):** Disaggregated Schedule RC-C Memo 10 (`PV05`–`PV09`) is reported starting Q4 2024 by eligible larger banks."
+                )
+            else:
+                latest_ndfi_eq = hist["ndfi_equity_pct"].dropna()
+                latest_tot_exp = hist["ndfi_tot_exp_cap_pct"].dropna()
+                title_notes = []
+                if not latest_ndfi_eq.empty:
+                    title_notes.append(f"NDFI / Equity: {latest_ndfi_eq.iloc[-1]:.1f}%")
+                if not latest_tot_exp.empty:
+                    title_notes.append(f"Total Exposure (Funded+Unused) / Cap: {latest_tot_exp.iloc[-1]:.1f}%")
+                suffix = f" — {' | '.join(title_notes)}" if title_notes else ""
+
+                fig_ndfi_mix = px.bar(
+                    mix_df,
+                    x="report_date",
+                    y=[
+                        "Mortgage NDFI (%)",
+                        "Business NDFI (%)",
+                        "Pvt. Equity NDFI (%)",
+                        "Consumer NDFI (%)",
+                        "Other NDFI (%)",
+                    ],
+                    color_discrete_sequence=PASTEL_PRIMARY_PALETTE,
+                    title=f"NDFI Loans by Type (% of Total NDFI){suffix}",
+                    labels={
+                        "value": "% of Total NDFI",
+                        "report_date": "Quarter",
+                        "variable": "NDFI Type",
+                    },
+                )
+                fig_ndfi_mix.update_layout(barmode="stack")
+                st.plotly_chart(style_sla_chart(fig_ndfi_mix), use_container_width=True)
+
 
         # SUB-TAB 4: E — EARNINGS & EFFICIENCY
         with sub_e:
