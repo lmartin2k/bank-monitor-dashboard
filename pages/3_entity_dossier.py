@@ -1,8 +1,8 @@
-"""Zone 2: Unified Institution Dossier (Parent BHC & Bank Subsidiary 12Q).
+"""Zone 3: Unified Institution Dossier (Parent BHC & Bank Subsidiary 12Q).
 
-Resolves any selected Bank Holding Company (FR Y-9C / FR Y-9LP) or Bank
-Subsidiary (FFIEC Call Report) into its full corporate family, seamlessly
-handling:
+Provides a single unified search bar indexing every Bank Holding Company
+(FR Y-9C / FR Y-9LP) and every FDIC-insured Bank Subsidiary (Call Reports),
+automatically resolving the full corporate family across:
   1. Single-Bank Holding Companies (1 BHC -> 1 Bank)
   2. Multi-Bank Holding Companies (1 BHC -> 2+ Banks, with Child Roster)
   3. Independent Depository Institutions (No Top-Tier BHC)
@@ -28,6 +28,8 @@ from src.config.thresholds import (
     CRE_3YR_GROWTH_GUIDANCE,
     CRE_CAP_GUIDANCE,
     CRE_CAP_WATCH,
+    DOUBLE_LEVERAGE_SEVERE,
+    DOUBLE_LEVERAGE_WATCH,
     EFFICIENCY_STRONG,
     EFFICIENCY_WEAK,
     FHLB_ASSETS_WATCH,
@@ -39,6 +41,8 @@ from src.config.thresholds import (
     NIB_CORE_BENCHMARK,
     NPA_TO_ASSETS_SEVERE,
     NPA_TO_ASSETS_WATCH,
+    PARENT_CASH_RUNWAY_SEVERE,
+    PARENT_CASH_RUNWAY_WATCH,
     PCA_T1_LEV_UNDERCAP,
     PCA_T1_LEV_WELL_CAP,
     PPNR_STRONG,
@@ -71,11 +75,6 @@ from src.ui.theme import (
     SLATE_BLUE,
 )
 
-# Parent-Only FR Y-9LP Supervisory Thresholds
-DOUBLE_LEVERAGE_WATCH = 120.0
-DOUBLE_LEVERAGE_SEVERE = 135.0
-PARENT_CASH_RUNWAY_WATCH = 1.0  # Years of operating + interest expense
-
 st.markdown(
     f'<div class="sla-section-title">{ICON_GEAR}Institution Dossier — '
     "Parent Holding Company (FR Y-9C / Y-9LP) &amp; Bank Subsidiary 12Q</div>",
@@ -95,7 +94,7 @@ bhc_cols: set[str] = (
 )
 
 # ==========================================
-# UNIFIED ENTITY SEARCH (BHC OR BANK)
+# SINGLE UNIFIED ENTITY SEARCH (BHCs + BANKS)
 # ==========================================
 banks_list = run_query(
     "SELECT rssd_id, parent_rssd_id, bank_name, street_address, state, "
@@ -103,125 +102,150 @@ banks_list = run_query(
     "COALESCE(CAST(CAST(cert_number AS INTEGER) AS TEXT), 'N/A') || ')' AS label "
     "FROM banks ORDER BY bank_name"
 )
+banks_list["rssd_id"] = pd.to_numeric(banks_list["rssd_id"], errors="coerce")
 banks_list["parent_rssd_id"] = pd.to_numeric(banks_list["parent_rssd_id"], errors="coerce")
 
-search_mode = st.radio(
-    "Search Entry Point",
-    ["Search by Bank Subsidiary", "Search by Parent Holding Company (BHC)"],
-    horizontal=True,
-    key="dossier_search_mode",
-)
+# Assemble unified BHC directory from holding_companies UNION bhc_quarterly_metrics UNION banks
+bhc_records: dict[int, dict[str, object]] = {}
+if has_bhc_master:
+    hc_df = run_query(
+        "SELECT parent_rssd_id, bhc_name, bhc_state, ticker, lei, sec_cik, permco "
+        "FROM holding_companies"
+    )
+    hc_df["parent_rssd_id"] = pd.to_numeric(hc_df["parent_rssd_id"], errors="coerce")
+    for _, row in hc_df.dropna(subset=["parent_rssd_id"]).iterrows():
+        pid = int(row["parent_rssd_id"])
+        if pid > 0:
+            bhc_records[pid] = {
+                "parent_rssd_id": pid,
+                "bhc_name": str(row["bhc_name"]).strip() if pd.notna(row["bhc_name"]) else None,
+                "ticker": str(row["ticker"]).strip() if pd.notna(row["ticker"]) else None,
+                "lei": row["lei"],
+                "sec_cik": row["sec_cik"],
+                "permco": row["permco"],
+            }
 
-selected_parent_rssd: int | None = None
-selected_bank_rssd: int | None = None
-
-if search_mode == "Search by Parent Holding Company (BHC)":
-    bhc_list = pd.DataFrame()
-    if has_bhc_master:
-        bhc_list = run_query(
-            "SELECT parent_rssd_id, "
-            "COALESCE(bhc_name, 'Parent BHC #' || parent_rssd_id) AS bhc_name, "
-            "bhc_state, ticker, lei, sec_cik, permco "
-            "FROM holding_companies ORDER BY bhc_name"
-        )
-    elif "parent_rssd_id" in banks_list.columns:
-        pids = (
-            banks_list["parent_rssd_id"]
-            .dropna()
-            .loc[lambda s: s > 0]
-            .astype(int)
-            .unique()
-        )
-        if len(pids) > 0:
-            bhc_list = pd.DataFrame({
-                "parent_rssd_id": sorted(pids),
-                "bhc_name": [f"Parent BHC #{p}" for p in sorted(pids)],
+if has_bhc_metrics:
+    bm_ids = run_query("SELECT DISTINCT parent_rssd_id FROM bhc_quarterly_metrics")
+    bm_ids["parent_rssd_id"] = pd.to_numeric(bm_ids["parent_rssd_id"], errors="coerce")
+    for pid_raw in bm_ids["parent_rssd_id"].dropna():
+        pid = int(pid_raw)
+        if pid > 0 and pid not in bhc_records:
+            bhc_records[pid] = {
+                "parent_rssd_id": pid,
+                "bhc_name": None,
                 "ticker": None,
-            })
+                "lei": None,
+                "sec_cik": None,
+                "permco": None,
+            }
 
-    if bhc_list.empty:
-        st.warning(
-            "No holding company records found in `call_reports.db` "
-            "(the `holding_companies` table is missing or empty). "
-            "Re-run `2_build_database.py` and push the updated `call_reports.db`."
-        )
-        search_mode = "Search by Bank Subsidiary"
-    else:
-        bhc_list["label"] = bhc_list.apply(
-            lambda r: (
-                f"{r['bhc_name']}"
-                + (f" [{r['ticker']}]" if pd.notna(r.get("ticker")) else "")
-                + f" (RSSD #{int(r['parent_rssd_id'])})"
-            ),
-            axis=1,
-        )
-        bhc_labels = bhc_list["label"].tolist()
-        sel_bhc_label = st.selectbox("Select Bank Holding Company", bhc_labels, key="dossier_bhc_sel")
-        selected_parent_rssd = int(
-            bhc_list.loc[bhc_list["label"] == sel_bhc_label, "parent_rssd_id"].iloc[0]
-        )
-        child_banks = banks_list[banks_list["parent_rssd_id"] == selected_parent_rssd]
-        if not child_banks.empty:
-            selected_bank_rssd = int(child_banks.iloc[0]["rssd_id"])
+for pid_raw in banks_list["parent_rssd_id"].dropna().unique():
+    pid = int(pid_raw)
+    if pid > 0 and pid not in bhc_records:
+        bhc_records[pid] = {
+            "parent_rssd_id": pid,
+            "bhc_name": None,
+            "ticker": None,
+            "lei": None,
+            "sec_cik": None,
+            "permco": None,
+        }
 
-if search_mode == "Search by Bank Subsidiary":
-    labels = banks_list["label"].tolist()
-    default_idx = 0
-    if (
-        "selected_bank_label" in st.session_state
-        and st.session_state["selected_bank_label"] in labels
-    ):
-        default_idx = labels.index(st.session_state["selected_bank_label"])
+# Build unified searchable index: {display_label: (entity_type, parent_rssd_id, bank_rssd_id)}
+entity_lookup: dict[str, tuple[str, int | None, int | None]] = {}
 
-    selected_label = st.selectbox("Search & Select Bank", labels, index=default_idx, key="dossier_bank_sel")
-    st.session_state["selected_bank_label"] = selected_label
-    bank_row = banks_list.loc[banks_list["label"] == selected_label].iloc[0]
-    selected_bank_rssd = int(bank_row["rssd_id"])
-    selected_parent_rssd = (
-        int(bank_row["parent_rssd_id"])
-        if pd.notna(bank_row["parent_rssd_id"]) and bank_row["parent_rssd_id"] > 0
+bhc_sorted = sorted(
+    bhc_records.values(),
+    key=lambda r: (r["bhc_name"] is None, str(r["bhc_name"] or f"RSSD {r['parent_rssd_id']}")),
+)
+for rec in bhc_sorted:
+    pid = int(rec["parent_rssd_id"])
+    name = rec["bhc_name"] or f"Parent BHC #{pid}"
+    tkr_str = f" [{rec['ticker']}]" if rec["ticker"] else ""
+    lbl = f"🏢 BHC  | {name}{tkr_str} (RSSD #{pid})"
+    entity_lookup[lbl] = ("BHC", pid, None)
+
+for _, row in banks_list.iterrows():
+    rid = int(row["rssd_id"])
+    pid = (
+        int(row["parent_rssd_id"])
+        if pd.notna(row["parent_rssd_id"]) and row["parent_rssd_id"] > 0
         else None
     )
+    lbl = f"🏦 Bank | {row['label']}"
+    entity_lookup[lbl] = ("BANK", pid, rid)
 
-# Resolve full corporate family (all child banks under this parent_rssd_id)
+all_labels = list(entity_lookup.keys())
+if not all_labels:
+    st.error("No institutions found in `call_reports.db`.")
+    st.stop()
+
+col_s1, col_s2 = st.columns([3.2, 1.0], vertical_alignment="bottom")
+with col_s2:
+    filter_type = st.selectbox(
+        "Filter Search List",
+        ["All (BHCs & Banks)", "Holding Companies Only", "Bank Subsidiaries Only"],
+        index=0,
+        key="dossier_list_filter",
+    )
+
+if filter_type == "Holding Companies Only":
+    visible_labels = [k for k in all_labels if k.startswith("🏢")]
+elif filter_type == "Bank Subsidiaries Only":
+    visible_labels = [k for k in all_labels if k.startswith("🏦")]
+else:
+    visible_labels = all_labels
+
+if not visible_labels:
+    visible_labels = all_labels
+
+default_idx = 0
+saved_entity = st.session_state.get("dossier_selected_entity")
+if saved_entity in visible_labels:
+    default_idx = visible_labels.index(saved_entity)
+
+with col_s1:
+    chosen_entity = st.selectbox(
+        "Search Institution (Type BHC Name, Ticker, Bank Name, or FDIC Cert #)",
+        visible_labels,
+        index=default_idx,
+        key="dossier_unified_select",
+    )
+st.session_state["dossier_selected_entity"] = chosen_entity
+
+entity_type, selected_parent_rssd, selected_bank_rssd = entity_lookup[chosen_entity]
+
+# Resolve full corporate family
 if selected_parent_rssd:
     family_banks = banks_list[banks_list["parent_rssd_id"] == selected_parent_rssd].copy()
     is_multibank = len(family_banks) > 1
-    bhc_meta_df = (
-        run_query(
-            "SELECT * FROM holding_companies WHERE parent_rssd_id = ?",
-            (selected_parent_rssd,),
-        )
-        if has_bhc_master
-        else pd.DataFrame()
-    )
-    bhc_name = (
-        bhc_meta_df.iloc[0]["bhc_name"]
-        if not bhc_meta_df.empty and pd.notna(bhc_meta_df.iloc[0]["bhc_name"])
-        else f"Parent BHC (RSSD #{selected_parent_rssd})"
-    )
+    bhc_rec = bhc_records.get(selected_parent_rssd, {})
+    bhc_name = str(bhc_rec.get("bhc_name") or f"Parent BHC (RSSD #{selected_parent_rssd})")
+    if selected_bank_rssd is None and not family_banks.empty:
+        selected_bank_rssd = int(family_banks.iloc[0]["rssd_id"])
 else:
     family_banks = banks_list[banks_list["rssd_id"] == selected_bank_rssd].copy()
     is_multibank = False
-    bhc_meta_df = pd.DataFrame()
+    bhc_rec = {}
     bhc_name = None
 
 # Corporate Structure Status Banner
 if selected_parent_rssd:
-    struct_badge = (
-        f"Multi-Bank Holding Company ({len(family_banks)} FDIC Subsidiaries)"
-        if is_multibank
-        else "Single-Bank Holding Company (1 FDIC Subsidiary)"
-    )
+    if len(family_banks) == 0:
+        struct_badge = "Holding Company (No Active FDIC Bank Subsidiary in `banks`)"
+    elif is_multibank:
+        struct_badge = f"Multi-Bank Holding Company ({len(family_banks)} FDIC Subsidiaries)"
+    else:
+        struct_badge = "Single-Bank Holding Company (1 FDIC Subsidiary)"
+
     meta_bits = [f"**Parent BHC:** {bhc_name} (RSSD #{selected_parent_rssd})"]
-    if not bhc_meta_df.empty:
-        b = bhc_meta_df.iloc[0]
-        if pd.notna(b.get("ticker")):
-            meta_bits.append(f"**Ticker:** `{b['ticker']}`")
-        if pd.notna(b.get("sec_cik")):
-            meta_bits.append(f"**SEC CIK:** `{b['sec_cik']}`")
-        if pd.notna(b.get("lei")):
-            meta_bits.append(f"**LEI:** `{b['lei']}`")
+    if bhc_rec.get("ticker"):
+        meta_bits.append(f"**Ticker:** `{bhc_rec['ticker']}`")
+    if pd.notna(bhc_rec.get("sec_cik")):
+        meta_bits.append(f"**SEC CIK:** `{bhc_rec['sec_cik']}`")
+    if pd.notna(bhc_rec.get("lei")):
+        meta_bits.append(f"**LEI:** `{bhc_rec['lei']}`")
     meta_bits.append(f"**Structure:** {struct_badge}")
     st.info(" &nbsp;|&nbsp; ".join(meta_bits))
 else:
@@ -234,9 +258,7 @@ show_notes = st.toggle(
     "Show 'What This Unlocks' Chart Insights", value=True, key="t2_show_notes"
 )
 
-# ==========================================
-# HELPER FUNCTIONS
-# ==========================================
+
 def fmt_pct(val: float, decimals: int = 1) -> str:
     return f"{val:.{decimals}f}%" if pd.notna(val) else "N/A"
 
@@ -258,7 +280,7 @@ if selected_parent_rssd:
     tab_bhc, tab_bridge, tab_bank = st.tabs([
         "🏢 1. Parent Holding Company (FR Y-9C / Y-9LP)",
         "🔗 2. Parent-to-Subsidiary Bridge",
-        f"🏦 3. Bank Subsidiary 12Q ({len(family_banks)} Charter{'s' if is_multibank else ''})",
+        f"🏦 3. Bank Subsidiary 12Q ({len(family_banks)} Charter{'s' if len(family_banks) != 1 else ''})",
     ])
 else:
     (tab_bank,) = st.tabs(["🏦 Bank 12-Quarter CAMELS Trajectory"])
@@ -337,7 +359,11 @@ if tab_bhc is not None:
 
             rw_val = bl["cash_runway_yrs"]
             rw_disp = f"{rw_val:.1f} yrs" if pd.notna(rw_val) else "N/A"
-            rw_lbl, rw_col = metric_status(rw_val, lambda x: x < PARENT_CASH_RUNWAY_WATCH, lambda x: x < 0.5)
+            rw_lbl, rw_col = metric_status(
+                rw_val,
+                lambda x: x < PARENT_CASH_RUNWAY_WATCH,
+                lambda x: x < PARENT_CASH_RUNWAY_SEVERE,
+            )
             b5.metric("Parent Cash Runway", rw_disp, rw_lbl, delta_color=rw_col)
             b6.metric("Sub Dividend Reliance", fmt_pct(bl["div_reliance_pct"], 1))
 
@@ -433,25 +459,27 @@ if tab_bhc is not None:
                   AND m.report_date = (SELECT MAX(report_date) FROM quarterly_metrics)
                 ORDER BY m.total_assets DESC
                 """,
-            tuple(int(x) for x in family_banks["rssd_id"].tolist()),
-        )
-        if not roster_df.empty:
-            st.dataframe(
-                roster_df.style.format(
-                    {
-                        "FDIC Cert": "{:.0f}",
-                        "Assets ($M)": "{:,.1f}",
-                        "Deposits ($M)": "{:,.1f}",
-                        "Tier 1 Lev (%)": "{:.2f}",
-                        "Texas Ratio (%)": "{:.1f}",
-                        "CRE / Cap (%)": "{:.0f}",
-                        "SCOR Proxy": "{:.1f}",
-                    },
-                    na_rep="—",
-                ),
-                use_container_width=True,
-                hide_index=True,
+                tuple(int(x) for x in family_banks["rssd_id"].tolist()),
             )
+            if roster_df.empty:
+                st.info("No latest-quarter Call Report metrics found for linked bank subsidiaries.")
+            else:
+                st.dataframe(
+                    roster_df.style.format(
+                        {
+                            "FDIC Cert": "{:.0f}",
+                            "Assets ($M)": "{:,.1f}",
+                            "Deposits ($M)": "{:,.1f}",
+                            "Tier 1 Lev (%)": "{:.2f}",
+                            "Texas Ratio (%)": "{:.1f}",
+                            "CRE / Cap (%)": "{:.0f}",
+                            "SCOR Proxy": "{:.1f}",
+                        },
+                        na_rep="—",
+                    ),
+                    use_container_width=True,
+                    hide_index=True,
+                )
 
 # ==========================================
 # TAB B: PARENT-TO-SUBSIDIARY BRIDGE
@@ -543,7 +571,7 @@ with tab_bank:
             f"No active FDIC-insured bank subsidiaries found in `banks` for **{bhc_name or 'this institution'}**."
         )
         st.stop()
-    
+
     if is_multibank:
         sub_labels = family_banks["label"].tolist()
         sub_idx = 0
@@ -771,6 +799,55 @@ with tab_bank:
             plot_multi_box(hist, {"ndfi_m": "Funded NDFI Loans ($M)", "ndfi_unused_m": "Unused NDFI Commitments ($M)"}, "NDFI Funded Loans vs. Unused Commitments ($ Millions)", "$ Millions", note=CHART_NOTES["ndfi_vol"], show_notes=show_notes)
         with cr6:
             plot_box(hist, "ndfi_cap_pct", "NDFI Loans / (Tier 1 Capital + ACL) (%)", "NDFI / Cap (%)", PASTEL_PRIMARY_PALETTE[1], [(NDFI_CAP_CONCENTRATION, "100% Cap", "dash", CHARCOAL)], note=CHART_NOTES["ndfi_cap"], show_notes=show_notes)
+
+        ndfi_view = st.radio(
+            "NDFI Breakdown View ($ Millions)",
+            ["Funded Loans", "Unused Commitments", "Total Exposure (Funded + Unused)"],
+            horizontal=True,
+            key="t2_ndfi_view",
+        )
+        funded_cols = ["ndfi_mortgage_m", "ndfi_business_m", "ndfi_pe_m", "ndfi_consumer_m", "ndfi_other_m"]
+        unused_cols = ["ndfi_u_mortgage_m", "ndfi_u_business_m", "ndfi_u_pe_m", "ndfi_u_consumer_m", "ndfi_u_other_m"]
+        type_labels = ["Mortgage NDFI ($M)", "Business NDFI ($M)", "Pvt. Equity NDFI ($M)", "Consumer NDFI ($M)", "Other NDFI ($M)"]
+
+        plot_df = pd.DataFrame({"report_date": hist["report_date"]})
+        if ndfi_view == "Funded Loans":
+            for lbl, c in zip(type_labels, funded_cols):
+                plot_df[lbl] = hist[c]
+        elif ndfi_view == "Unused Commitments":
+            for lbl, c in zip(type_labels, unused_cols):
+                plot_df[lbl] = hist[c]
+        else:
+            for lbl, fc, uc in zip(type_labels, funded_cols, unused_cols):
+                both_na = hist[fc].isna() & hist[uc].isna()
+                plot_df[lbl] = (hist[fc].fillna(0) + hist[uc].fillna(0)).where(~both_na)
+
+        plot_df = plot_df.dropna(subset=type_labels, how="all")
+        if plot_df.empty:
+            st.info(
+                f"**NDFI {ndfi_view} by Type ($ Millions):** Disaggregated Schedule RC-C Memo 10 (`PV05`–`PV09`) "
+                "and RC-L Item 1.e.(3) (`PV12`–`PV16`) are reported starting Q4 2024 by banks with ≥ $10B in assets."
+            )
+        else:
+            latest_ndfi_eq = hist["ndfi_equity_pct"].dropna()
+            latest_tot_exp = hist["ndfi_tot_exp_cap_pct"].dropna()
+            title_notes = []
+            if not latest_ndfi_eq.empty:
+                title_notes.append(f"NDFI / Equity: {latest_ndfi_eq.iloc[-1]:.1f}%")
+            if not latest_tot_exp.empty:
+                title_notes.append(f"Total Exposure / Cap: {latest_tot_exp.iloc[-1]:.1f}%")
+            suffix = f" — {' | '.join(title_notes)}" if title_notes else ""
+
+            fig_ndfi_mix = px.line(
+                plot_df, x="report_date", y=type_labels, markers=True,
+                color_discrete_sequence=PASTEL_PRIMARY_PALETTE,
+                title=f"NDFI {ndfi_view} by Type ($ Millions){suffix}",
+                labels={"value": "$ Millions", "report_date": "Quarter", "variable": "NDFI Type"},
+            )
+            fig_ndfi_mix.update_traces(line=dict(width=3), marker=dict(size=7))
+            st.plotly_chart(style_sla_chart(fig_ndfi_mix), use_container_width=True)
+            if show_notes:
+                st.caption(f"💡 {CHART_NOTES['ndfi_mix']}")
 
     with sub_e:
         e1, e2 = st.columns(2)

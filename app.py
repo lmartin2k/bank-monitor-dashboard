@@ -1,9 +1,10 @@
 """Short Line Advisors — Bank Surveillance & Modern Payment Rail Intelligence.
 
 Thin Streamlit entrypoint configuring page metadata, injecting the brand theme,
-and routing between two workspaces via ``st.navigation()``:
-  1. Industry & Market Monitors (Macro / Cross-Sectional Screening)
-  2. Institution Dossier (Entity-Level Bank & Holding Company Surveillance)
+and routing across three workspaces via ``st.navigation()``:
+  1. Bank Subsidiary Monitors (FFIEC Call Reports 031 / 041)
+  2. Holding Company Monitors (FR Y-9C / FR Y-9LP)
+  3. Institution Dossier (Unified Parent BHC & Bank Subsidiary 12Q)
 """
 
 from __future__ import annotations
@@ -38,7 +39,7 @@ if not get_available_quarters():
 
 pg = st.navigation(
     {
-        "Industry & Market Monitors": [
+        "Bank Subsidiary Monitors": [
             st.Page(
                 "pages/1_industry_pulse.py",
                 title="Industry & Peer-Tier Pulse",
@@ -64,6 +65,18 @@ pg = st.navigation(
                 "pages/6_international.py",
                 title="International & Trade Finance",
                 icon="🌍",
+            ),
+        ],
+        "Holding Company Monitors": [
+            st.Page(
+                "pages/7_bhc_pulse.py",
+                title="BHC Industry & Peer Pulse",
+                icon="🏛️",
+            ),
+            st.Page(
+                "pages/8_bhc_screener.py",
+                title="BHC Supervisory Screener",
+                icon="🛡️",
             ),
         ],
         "Institution Dossier": [
