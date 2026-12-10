@@ -140,3 +140,42 @@ FFIEC Call Reports do not directly report raw SWIFT or Fedwire cross-border paym
 | **3. Correspondent Banking & Foreign Offices** | Schedule RC (`RCFN2200` Foreign Office Deposits), Schedule RC-A (`0070` Due From Foreign Banks / **Nostro**), Schedule RC-E (`2213`/`2236`/`2216`/`2377` Foreign Bank & Govt Deposits / **Vostro**) | Captures USD correspondent clearing rails (Vostro accounts held by foreign banks at U.S. banks to clear USD wires) and offshore branch footprints. |
 | **4. Retail Cross-Border Remittances** | Schedule RC-M Item 16 (`RCONN523` Count, `RCONN524` Dollar Value — reported annually in Q4 and carried forward up to 3 quarters) | Outbound consumer remittance transfers sent to individuals abroad; dollar value is required for institutions processing >500 transfers/year. |
 """
+BHC_PULSE_GLOSSARY_MD: str = """
+#### Why Segment Holding Companies by Federal Reserve Tailoring Tiers?
+Unlike bank subsidiaries (which are grouped by Call Report scale), Bank Holding Companies (`≥ $3B` filing **FR Y-9C** and **FR Y-9LP**) are supervised under the Federal Reserve's **Tailoring Rules** and two distinct rating frameworks (**LFI** for `≥ $100B`, **RFI/C(D)** for `< $100B`):
+* **G-SIB / Category I–II (`≥ $250B`):** Subject to annual CCAR stress tests, G-SIB capital surcharges, full AOCI recognition in CET1, and Liquidity Coverage Ratio (LCR) rules.
+* **Large Regional / Category III–IV (`$100B–$250B`):** Supervised under the **LFI** framework; historically opted out of AOCI in regulatory capital, making mark-to-market **Adjusted TCE** critical.
+* **Mid-Size Regional (`$10B–$100B`):** Supervised under **RFI/C(D)**; typically commercial-lending and CRE focused, often carrying parent-level subordinated debt.
+* **Small BHC (`$3B–$10B`):** Smallest FR Y-9C/Y-9LP filers; frequently exhibit elevated **Double Leverage** when using holding-company debt to finance acquisitions or bank capital injections.
+
+---
+
+#### Holding Company Metrics Not Visible in Call Reports
+| Metric | Source | Analytical Signal |
+| :--- | :--- | :--- |
+| **Double Leverage Ratio (%)** | FR Y-9LP (Sch. PC) | `Equity Investment in Subsidiaries / Parent-Only Equity`. Ratios **> 120%** mean the parent borrowed debt to inject "equity" into the bank—creating fixed parent debt service reliant on upstream bank dividends. |
+| **Parent Cash Runway (Yrs)** | FR Y-9LP (Sch. PC & PI) | `Parent Cash / Annualized Parent Operating + Interest Expense`. Tests the Federal Reserve's **Source of Strength** doctrine (**< 1.0 yr** flags tight parent liquidity). |
+| **Non-Bank Asset Share (%)** | FR Y-9C minus Call Reports | `(Consolidated BHC Assets − Sum of Child Bank Assets) / BHC Assets`. Surfaces broker-dealers, mortgage arms, private credit, or fintech subsidiaries sitting outside the FDIC-insured bank charter. |
+"""
+
+BHC_SCREENER_GROUP1_MD: str = """
+* **CET1 (%) & Tier 1 Lev (%):** Consolidated Basel III Common Equity Tier 1 (`BHCAP859 / BHCAA223`) and Tier 1 Leverage (`BHCAA224`) from **FR Y-9C**. *Thresholds:* CET1 **< 7.0%** Watch / **< 4.5%** Severe; Leverage **< 5.0%** Watch / **< 4.0%** Severe.
+* **Adj. TCE (%):** Consolidated `(Tangible Equity + AFS & HTM Unrealized G/L) / Tangible Assets`. *Thresholds:* **< 7.0%** Watch; **< 5.0%** Severe; **≤ 0.0%** Critical.
+* **Texas Ratio (%) & Unrl G/L / CET1 (%):** Consolidated problem-asset pressure (**> 50%** Watch / **> 100%** Severe) and pre-tax securities overhang (**< -25%** Watch / **< -50%** Severe).
+* **ROA (%):** Annualized consolidated net income divided by consolidated assets (**< 0.50%** Watch / **< 0.00%** Severe).
+"""
+
+BHC_SCREENER_GROUP2_MD: str = """
+Captures parent-company financial engineering and non-bank structural risk under the Federal Reserve's **RFI/C(D) "I" (Impact)** and **LFI Capital/Liquidity** pillars:
+
+* **Double Lev (%) — *FR Y-9LP*:** `Equity Investments in Subsidiaries / Parent-Only Equity`. *Thresholds:* **> 120%** Watch (classic Federal Reserve red flag); **> 135%** Severe.
+* **Parent D/E (%) — *FR Y-9LP*:** `Parent-Only Borrowings & Subordinated Debt / Parent-Only Equity`. *Thresholds:* **> 25%** Watch; **> 40%** Severe.
+* **Cash Runway (Yrs) — *FR Y-9LP*:** `Parent Cash / Annualized Parent Operating & Interest Expense`. *Thresholds:* **< 1.0 yr** Watch; **< 0.5 yr** Severe.
+* **Div Reliance (%) — *FR Y-9LP*:** `Dividends Received from Bank Subsidiaries / Parent Total Income`. *Thresholds:* **> 80%** Watch; **> 100%** Severe (parent cannot cover expenses if bank dividends are restricted).
+* **Non-Bank Share (%):** `(Consolidated BHC Assets − Sum of Child Bank Assets) / BHC Assets`. *Thresholds:* **> 15%** Watch; **> 30%** High non-bank complexity.
+"""
+
+BHC_SCREENER_GROUP3_MD: str = """
+* **Bank Subs:** Number of active FDIC-insured depository charters linked to this `parent_rssd_id` in `banks`.
+* **Max Child SCOR (`0–100`):** Highest **FDIC SCOR Proxy** among the holding company's child bank subsidiaries—approximating the **(D) Depository Institution** component of **RFI/C(D)** so a healthy-looking parent cannot mask a distressed subsidiary charter. *Thresholds:* **≥ 50.0** Watch; **≥ 75.0** Severe.
+"""
