@@ -414,26 +414,25 @@ if tab_bhc is not None:
             st.info(f"No FDIC-insured bank subsidiaries linked to **{bhc_name}** in `banks`.")
         else:
             rssd_placeholders = ",".join(["?"] * len(family_banks))
-        
-        scor_c = safe_col_sql(avail_cols, "scor_proxy_score", "ROUND(m.scor_proxy_score, 1)")
-        roster_df = run_query(
-            f"""
-            SELECT b.cert_number AS "FDIC Cert",
-                   b.bank_name AS "Bank Subsidiary",
-                   b.state AS "State",
-                   m.report_date AS "Quarter",
-                   ROUND(m.total_assets / 1000.0, 1) AS "Assets ($M)",
-                   ROUND(m.total_deposits / 1000.0, 1) AS "Deposits ($M)",
-                   ROUND(m.tier1_leverage_ratio * 100, 2) AS "Tier 1 Lev (%)",
-                   ROUND(m.texas_ratio * 100, 1) AS "Texas Ratio (%)",
-                   ROUND(m.cre_to_tier1_plus_acl * 100, 0) AS "CRE / Cap (%)",
-                   {scor_c} AS "SCOR Proxy"
-            FROM quarterly_metrics m
-            JOIN banks b ON m.rssd_id = b.rssd_id
-            WHERE m.rssd_id IN ({rssd_placeholders})
-              AND m.report_date = (SELECT MAX(report_date) FROM quarterly_metrics)
-            ORDER BY m.total_assets DESC
-            """,
+            scor_c = safe_col_sql(avail_cols, "scor_proxy_score", "ROUND(m.scor_proxy_score, 1)")
+            roster_df = run_query(
+                f"""
+                SELECT b.cert_number AS "FDIC Cert",
+                       b.bank_name AS "Bank Subsidiary",
+                       b.state AS "State",
+                       m.report_date AS "Quarter",
+                       ROUND(m.total_assets / 1000.0, 1) AS "Assets ($M)",
+                       ROUND(m.total_deposits / 1000.0, 1) AS "Deposits ($M)",
+                       ROUND(m.tier1_leverage_ratio * 100, 2) AS "Tier 1 Lev (%)",
+                       ROUND(m.texas_ratio * 100, 1) AS "Texas Ratio (%)",
+                       ROUND(m.cre_to_tier1_plus_acl * 100, 0) AS "CRE / Cap (%)",
+                       {scor_c} AS "SCOR Proxy"
+                FROM quarterly_metrics m
+                JOIN banks b ON m.rssd_id = b.rssd_id
+                WHERE m.rssd_id IN ({rssd_placeholders})
+                  AND m.report_date = (SELECT MAX(report_date) FROM quarterly_metrics)
+                ORDER BY m.total_assets DESC
+                """,
             tuple(int(x) for x in family_banks["rssd_id"].tolist()),
         )
         if not roster_df.empty:
@@ -478,7 +477,7 @@ if tab_bridge is not None:
                 "WHERE parent_rssd_id = ? ORDER BY report_date DESC LIMIT 1",
                 (selected_parent_rssd,),
             )
-            if bhc_latest.empty:
+            if bhc_latest.empty or family_banks.empty:
                 st.info(
                     f"Both FR Y-9C data and at least one linked FDIC bank subsidiary are required "
                     f"to construct the bridge for **{bhc_name}**."
