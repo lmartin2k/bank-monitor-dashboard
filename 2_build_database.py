@@ -156,6 +156,12 @@ def build_call_report_data():
         df["cash_and_due"] = get_col(df, "RCFD0010", "RCON0010") + get_col(df, "RCFD0071", "RCON0071")
         df["total_securities"] = get_col(df, "RCFD1754", "RCON1754") + get_col(df, "RCFD1773", "RCON1773")
         df["total_deposits"] = get_col(df, "", "RCON2200") + get_col(df, "", "RCFN2200")
+                
+        # Schedule RC Item 13.a.(1) & 13.b.(1): Domestic + Foreign Noninterest-Bearing Deposits
+        df["nib_deposits"] = (
+            get_col(df, "", "RCON6631") + get_col(df, "", "RCFN6631")
+        )
+        
         df["brokered_deposits"] = get_col(df, "", "RCON2365")
 
         # Schedule RC-E Brokered Deposit Maturity Rollover Wall (<= 1 Year) & Reciprocal Deposits
@@ -312,6 +318,7 @@ def build_call_report_data():
             "cash_and_due",
             "total_securities",
             "total_deposits",
+            "nib_deposits",
             "brokered_deposits",
             "brokered_mat_le_1yr",
             "total_reciprocal_deposits",
@@ -424,6 +431,22 @@ def build_call_report_data():
     full_df["roa"] = full_df["net_income_ann"] / assets
     full_df["nim"] = full_df["net_interest_inc_ann"] / assets
     full_df["cost_of_deposits"] = full_df["deposit_int_exp_ann"] / deposits
+    
+    # Wall Street Franchise Profitability & Core Deposit Quality Ratios
+    tang_eq = full_df["tangible_equity"].replace(0, np.nan)
+    total_rev_ann = (
+        full_df["net_interest_inc_ann"].fillna(0)
+        + full_df["noninterest_inc_ann"].fillna(0)
+    )
+    ppnr_ann = total_rev_ann - full_df["noninterest_exp_ann"].fillna(0)
+
+    full_df["rotce"] = full_df["net_income_ann"] / tang_eq
+    full_df["ppnr_to_assets"] = ppnr_ann / assets
+    full_df["fee_income_ratio"] = np.where(
+        total_rev_ann > 0, full_df["noninterest_inc_ann"] / total_rev_ann, np.nan
+    )
+    full_df["nib_to_deposits"] = full_df["nib_deposits"] / deposits
+    
     full_df["liquid_assets"] = full_df["cash_and_due"] + full_df["total_securities"]
     full_df["liquid_assets_ratio"] = full_df["liquid_assets"] / assets
     full_df["loans_to_deposits"] = full_df["total_loans"] / deposits
@@ -456,6 +479,16 @@ def build_call_report_data():
     full_df["uninsured_growth_qoq"] = grp["uninsured_deposits"].pct_change(1).replace([np.inf, -np.inf], np.nan)
     full_df["uninsured_growth_yoy"] = grp["uninsured_deposits"].pct_change(4).replace([np.inf, -np.inf], np.nan)
 
+    # Wall Street Operating Leverage (YoY Total Revenue Growth - YoY Noninterest Expense Growth)
+    full_df["_total_rev_ann"] = (
+        full_df["net_interest_inc_ann"].fillna(0)
+        + full_df["noninterest_inc_ann"].fillna(0)
+    )
+    rev_yoy = grp["_total_rev_ann"].pct_change(4).replace([np.inf, -np.inf], np.nan)
+    exp_yoy = grp["noninterest_exp_ann"].pct_change(4).replace([np.inf, -np.inf], np.nan)
+    full_df["operating_leverage_yoy"] = rev_yoy - exp_yoy
+    full_df.drop(columns=["_total_rev_ann"], inplace=True)
+
     # Methodology 1: Roy's Safety-First Bank Z-Score (8Q rolling ROA volatility with floor)
     rolling_std_roa = grp["roa"].transform(lambda s: s.rolling(8, min_periods=4).std()).clip(lower=0.001)
     full_df["bank_z_score"] = (full_df["roa"] + full_df["equity_to_assets"]) / rolling_std_roa
@@ -480,7 +513,21 @@ def build_call_report_data():
             return pd.Series(0.0, index=series.index)
         return ((clipped - clipped.mean()) / std).clip(-10.0, 10.0)
 
-    q_grp = full_df.groupby("report_date")
+# Asset-Tier Peer Bucketing (G-SIB/Large >$100B, Regional $10B-$100B, Community <$10B)
+    full_df["asset_tier"] = np.select(
+        [
+            full_df["total_assets"] >= 100_000_000,
+            full_df["total_assets"] >= 10_000_000,
+        ],
+        [
+            "Large / G-SIB (>$100B)",
+            "Regional ($10B-$100B)",
+        ],
+        default="Community (<$10B)",
+    )
+
+    q_grp = full_df.groupby(["report_date", "asset_tier"])
+
     full_df["z_peer_cet1"] = q_grp["cet1_ratio"].transform(calc_peer_z)
     full_df["z_peer_leverage"] = q_grp["tier1_leverage_ratio"].transform(calc_peer_z)
     full_df["z_peer_npa"] = q_grp["npa_to_assets"].transform(calc_peer_z)
@@ -566,8 +613,9 @@ def build_call_report_data():
         return (1.0 / (1.0 + np.exp(-(comp_z * 2.2 - 1.5)))) * 100.0
 
     full_df["scor_proxy_score"] = (
-        full_df.groupby("report_date", group_keys=False).apply(calc_scor_proxy)
+        full_df.groupby(["report_date", "asset_tier"], group_keys=False).apply(calc_scor_proxy)
     )
+
     return full_df
 
 

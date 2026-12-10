@@ -539,14 +539,26 @@ with tab1:
         unsafe_allow_html=True,
     )
 
-    col_f1, col_f2, col_f3, col_f4, col_f5 = st.columns(5)
+    col_f1, col_f2, col_f3, col_f4, col_f5, col_f6 = st.columns(6)
     with col_f1:
         selected_q = st.selectbox("Reporting Quarter", quarters, index=0, key="t1_q")
     with col_f2:
-        min_assets_m = st.number_input(
-            "Min Total Assets ($ Millions)", min_value=0, value=100, step=50, key="t1_min_a"
+        selected_tier = st.selectbox(
+            "Asset Tier",
+            [
+                "All Tiers",
+                "Large / G-SIB (>$100B)",
+                "Regional ($10B-$100B)",
+                "Community (<$10B)",
+            ],
+            index=0,
+            key="t1_tier",
         )
     with col_f3:
+        min_assets_m = st.number_input(
+            "Min Total Assets ($M)", min_value=0, value=100, step=50, key="t1_min_a"
+        )
+    with col_f4:
         min_camels_z = st.slider(
             "Min Composite CAMELS Z-Score",
             min_value=-1.0,
@@ -555,7 +567,7 @@ with tab1:
             step=0.25,
             key="t1_camels",
         )
-    with col_f4:
+    with col_f5:
         min_hist_npl_z = st.slider(
             "Min 12Q Rolling NPL Z-Score",
             min_value=-1.0,
@@ -564,7 +576,7 @@ with tab1:
             step=0.25,
             key="t1_npl",
         )
-    with col_f5:
+    with col_f6:
         sort_choice = st.selectbox(
             "Rank Watchlist By",
             [
@@ -612,7 +624,13 @@ with tab1:
         ),
     }
     order_clause = order_map[sort_choice]
-
+    
+    tier_clause = ""
+    t1_params = [selected_q, min_assets_m, min_camels_z, min_hist_npl_z]
+    if selected_tier != "All Tiers" and "asset_tier" in avail_cols:
+        tier_clause = "AND m.asset_tier = ?"
+        t1_params.append(selected_tier)
+        
     sql = f"""
         SELECT b.cert_number AS "FDIC Cert",
                b.bank_name AS "Bank Name",
@@ -639,12 +657,11 @@ with tab1:
           AND (m.total_assets / 1000.0) >= ?
           AND COALESCE(m.composite_camels_z, -99) >= ?
           AND COALESCE(m.z_hist_npl, -99) >= ?
+          {tier clause}
         ORDER BY {order_clause}
         LIMIT 250
     """
-    watchlist_df = run_query(
-        sql, (selected_q, min_assets_m, min_camels_z, min_hist_npl_z)
-    )
+    watchlist_df = run_query(sql, tuple(t1_params))
 
     m1, m2, m3, m4 = st.columns(4)
     m1.metric("Flagged Institutions", f"{len(watchlist_df):,}")
@@ -952,6 +969,13 @@ with tab2:
         avail_cols, "ndfi_unused_other", "ndfi_unused_other / 1000.0", "NULL"
     )
 
+    rotce_expr = safe_col_sql(avail_cols, "rotce", "rotce * 100", "NULL")
+    ppnr_expr = safe_col_sql(avail_cols, "ppnr_to_assets", "ppnr_to_assets * 100", "NULL")
+    fee_expr = safe_col_sql(avail_cols, "fee_income_ratio", "fee_income_ratio * 100", "NULL")
+    oplev_expr = safe_col_sql(
+        avail_cols, "operating_leverage_yoy", "operating_leverage_yoy * 100", "NULL"
+    )
+    nib_expr = safe_col_sql(avail_cols, "nib_to_deposits", "nib_to_deposits * 100", "NULL")
 
     hist = run_query(
         f"""
@@ -964,6 +988,11 @@ with tab2:
                nim * 100 AS nim_pct,
                {eff_expr} AS efficiency_pct,
                {cod_expr} AS cod_pct,
+               {rotce_expr} AS rotce_pct,
+               {ppnr_expr} AS ppnr_pct,
+               {fee_expr} AS fee_inc_pct,
+               {oplev_expr} AS op_lev_pct,
+               {nib_expr} AS nib_pct,               
                loans_to_deposits * 100 AS ltd_pct,
                composite_camels_z,
                {scor_expr} AS scor_proxy,
@@ -1614,6 +1643,49 @@ with tab2:
                     "Cost of Deposits (%)",
                     PASTEL_PRIMARY_PALETTE[1],
                 )
+            
+            e3c1, e3c2 = st.columns(2)
+            with e3c1:
+                plot_box(
+                    "rotce_pct",
+                    "Return on Tangible Common Equity — ROTCE (%)",
+                    "ROTCE (%)",
+                    PASTEL_PRIMARY_PALETTE[3],
+                    [
+                        (12.0, "12% Strong Franchise", "dash", SLATE_BLUE),
+                        (8.0, "8% Cost-of-Equity Hurdle", "dot", CHARCOAL),
+                        (0.0, "0% Breakeven", "dot", "#B91C1C"),
+                    ],
+                )
+            with e3c2:
+                plot_box(
+                    "ppnr_pct",
+                    "Pre-Provision Net Revenue — PPNR / Assets (%)",
+                    "PPNR / Assets (%)",
+                    PASTEL_PRIMARY_PALETTE[0],
+                    [
+                        (1.5, "1.5% Strong Core Earnings", "dash", SLATE_BLUE),
+                        (0.75, "0.75% Thin Loss-Absorption Buffer", "dot", CHARCOAL),
+                    ],
+                )
+
+            e4c1, e4c2 = st.columns(2)
+            with e4c1:
+                plot_box(
+                    "fee_inc_pct",
+                    "Fee Income Mix — Noninterest Income / Total Revenue (%)",
+                    "Fee Income (%)",
+                    PASTEL_PRIMARY_PALETTE[4],
+                )
+            with e4c2:
+                plot_box(
+                    "op_lev_pct",
+                    "Operating Leverage YoY (Rev Growth - Exp Growth, %)",
+                    "Operating Leverage (%)",
+                    PASTEL_PRIMARY_PALETTE[2],
+                    [(0.0, "0% Positive Leverage Line", "dash", CHARCOAL)],
+                )
+                
 
         # SUB-TAB 5: L — LIQUIDITY & FUNDING
         with sub_l:
@@ -1726,6 +1798,14 @@ with tab2:
                     )
                     fig_repo.update_traces(line=dict(width=3), marker=dict(size=7))
                     st.plotly_chart(style_sla_chart(fig_repo), use_container_width=True)
+                    
+            plot_box(
+                "nib_pct",
+                "Non-Interest-Bearing (NIB) Deposits / Total Deposits (%)",
+                "NIB / Deposits (%)",
+                PASTEL_PRIMARY_PALETTE[0],
+                [(20.0, "20% Core Deposit Franchise Benchmark", "dash", SLATE_BLUE)],
+            )
 
         # SUB-TAB 6: S — SENSITIVITY TO MARKET RISK
         with sub_s:
