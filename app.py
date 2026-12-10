@@ -657,7 +657,7 @@ with tab1:
           AND (m.total_assets / 1000.0) >= ?
           AND COALESCE(m.composite_camels_z, -99) >= ?
           AND COALESCE(m.z_hist_npl, -99) >= ?
-          {tier clause}
+          {tier_clause}
         ORDER BY {order_clause}
         LIMIT 250
     """
