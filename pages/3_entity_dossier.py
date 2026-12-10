@@ -115,19 +115,42 @@ search_mode = st.radio(
 selected_parent_rssd: int | None = None
 selected_bank_rssd: int | None = None
 
-if search_mode == "Search by Parent Holding Company (BHC)" and has_bhc_master:
-    bhc_list = run_query(
-        "SELECT parent_rssd_id, bhc_name, bhc_state, ticker, lei, sec_cik, permco "
-        "FROM holding_companies WHERE bhc_name IS NOT NULL ORDER BY bhc_name"
-    )
+if search_mode == "Search by Parent Holding Company (BHC)":
+    bhc_list = pd.DataFrame()
+    if has_bhc_master:
+        bhc_list = run_query(
+            "SELECT parent_rssd_id, "
+            "COALESCE(bhc_name, 'Parent BHC #' || parent_rssd_id) AS bhc_name, "
+            "bhc_state, ticker, lei, sec_cik, permco "
+            "FROM holding_companies ORDER BY bhc_name"
+        )
+    elif "parent_rssd_id" in banks_list.columns:
+        pids = (
+            banks_list["parent_rssd_id"]
+            .dropna()
+            .loc[lambda s: s > 0]
+            .astype(int)
+            .unique()
+        )
+        if len(pids) > 0:
+            bhc_list = pd.DataFrame({
+                "parent_rssd_id": sorted(pids),
+                "bhc_name": [f"Parent BHC #{p}" for p in sorted(pids)],
+                "ticker": None,
+            })
+
     if bhc_list.empty:
-        st.info("No holding company records found. Switching to Bank Subsidiary search.")
+        st.warning(
+            "No holding company records found in `call_reports.db` "
+            "(the `holding_companies` table is missing or empty). "
+            "Re-run `2_build_database.py` and push the updated `call_reports.db`."
+        )
         search_mode = "Search by Bank Subsidiary"
     else:
         bhc_list["label"] = bhc_list.apply(
             lambda r: (
                 f"{r['bhc_name']}"
-                + (f" [{r['ticker']}]" if pd.notna(r["ticker"]) else "")
+                + (f" [{r['ticker']}]" if pd.notna(r.get("ticker")) else "")
                 + f" (RSSD #{int(r['parent_rssd_id'])})"
             ),
             axis=1,
