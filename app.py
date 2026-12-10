@@ -114,6 +114,20 @@ ICON_GLOBE = f"""
 </svg>
 """
 
+ICON_PULSE = f"""
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{SLATE_BLUE}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 8px;">
+  <polyline points="22 12 18 12 15 21 9 3 6 12 2 12"></polyline>
+</svg>
+"""
+
+ICON_LAYERS = f"""
+<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="{SLATE_BLUE}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 8px;">
+  <polygon points="12 2 2 7 12 12 22 7 12 2"></polygon>
+  <polyline points="2 17 12 22 22 17"></polyline>
+  <polyline points="2 12 12 17 22 12"></polyline>
+</svg>
+"""
+
 # ==========================================
 # CUSTOM CSS: HIGH-CONTRAST WHITE, SLATE BLUE & BLUE-GREY THEME
 # ==========================================
@@ -1154,52 +1168,30 @@ We plot **peer medians** for ratios (eliminating distortion from single failing 
                 mime="text/csv",
             )
 
-        # ---- Dedicated Enhanced Glossary for Sub-Tab 1B ----
+# ---- Dedicated Enhanced Glossary for Sub-Tab 1B ----
         with st.expander(
             "📖 Troubled-Bank Screener Glossary: Regulatory Indicators, Private-Analyst Stress Proxies & Distress Scores",
             expanded=False,
         ):
-            col_flow, col_gloss = st.columns([1.0, 1.45], gap="large")
-
-            with col_flow:
-                st.markdown(
-                    f"### {ICON_GEAR}Bank Failure Screening Process",
-                    unsafe_allow_html=True,
-                )
-                flow_img_path = find_asset([
-                    "bank_failure_screening_flow.png",
-                    "assets/bank_failure_screening_flow.png",
-                    "bank_failure_screening_flow.jpeg",
-                    "assets/bank_failure_screening_flow.jpeg",
-                    "bank_failure_screening_flow.jpg",
-                    "assets/bank_failure_screening_flow.jpg",
-                ])
-                if flow_img_path:
-                    st.image(
-                        flow_img_path,
-                        caption="Short Line Advisors — Regulatory Decision Flow (FFIEC Call Reports)",
-                        use_container_width=True,
-                    )
-                else:
-                    st.info(
-                        "Decision flow diagram (`bank_failure_screening_flow.png/.jpeg`) not found in root or `assets/`."
-                    )
-
-            with col_gloss:
-                st.markdown(
-                    f"### {ICON_GEAR}Group 1: The 5 Core Regulatory Troubled-Bank Indicators",
-                    unsafe_allow_html=True,
-                )
-                st.markdown("""
+            st.markdown(
+                f"### {ICON_GEAR}Group 1: The 5 Core Regulatory Troubled-Bank Indicators",
+                unsafe_allow_html=True,
+            )
+            st.markdown("""
 1. **Texas Ratio (%):** `(Nonaccrual Loans + 90+ DPD + OREO) / (Tangible Equity + ACL)`. *Thresholds:* **> 50%** Watch; **> 100%** Severe failure risk (bad assets exceed the entire tangible capital and reserve cushion).
 2. **Tier 1 Leverage Ratio (%):** `Tier 1 Capital / Average Total Assets` (Schedule RC-R `7204`). *PCA Statutory Thresholds:* **< 5.0%** below Well-Capitalized; **< 4.0%** Undercapitalized; **≤ 2.0%** Critically Undercapitalized (mandatory FDIC receivership within 90 days).
 3. **Noncurrent Assets / Total Assets (%):** `(Nonaccrual Loans + 90+ DPD + OREO) / Total Assets`. *Thresholds:* **> 2.0%** Watch; **> 5.0%** Severe asset-quality deterioration.
 4. **CRE / Cap (%):** `Total CRE Loans / (Tier 1 Capital + ACL)`. *Interagency FIL-104-2006 Guidance:* **> 300%** (especially when paired with ≥ 50% 3-year CRE growth) triggers heightened supervisory scrutiny.
 5. **Unrl G/L / CET1 (%):** `(AFS Unrealized G/L + HTM Unrealized G/L) / CET1 Capital` (pre-tax; negative = paper loss). *Thresholds:* **< -25%** Watch; **< -50%** Severe capital drag; **< -100%** losses exceed CET1 buffer.
+""")
 
----
+            st.divider()
 
-### Group 2: Private-Analyst Stress Proxies *(BauerFinancial / Weiss / Veribanc Style)*
+            st.markdown(
+                f"### {ICON_PULSE}Group 2: Private-Analyst Stress Proxies *(BauerFinancial / Weiss / Veribanc Style)*",
+                unsafe_allow_html=True,
+            )
+            st.markdown("""
 Developed and popularized after the 2023 regional-bank failures to capture **mark-to-market insolvency, bank-run liquidity, and margin compression** using public Call Report filings:
 
 * **Adj. TCE (%) — *Adjusted Capital Stress Test*:** `(Tangible Equity + AFS & HTM Unrealized G/L) / Tangible Assets`. Strips out goodwill and deducts unrealized bond losses to test real mark-to-market solvency. *Thresholds:* **< 7.0%** Watch; **< 5.0%** Severe; **≤ 0.0%** Critical (mark-to-market insolvent if forced to sell securities). *Note:* For Category I/II G-SIBs, AFS losses are already reflected in equity, so this ratio is slightly conservative on AFS while capturing HTM.
@@ -1207,10 +1199,15 @@ Developed and popularized after the 2023 regional-bank failures to capture **mar
 * **Loans / Dep (%) — *Funding Stretch*:** `Total Loans / Total Deposits`. *Thresholds:* **> 90%** Watch; **> 100%** Severe (heavily loaned-up and reliant on wholesale/FHLB funding).
 * **Uninsured (%) — *Depositor Flight Risk*:** `Uninsured Deposits / Total Deposits` (Schedule RC-O `RCON5597` for ≥ $1B; FDIC estimate for < $1B). *Thresholds:* **> 40%** Watch; **> 50%** High run risk.
 * **NIM 4Q Chg (bps) — *Margin Compression Test*:** Current quarter's annualized NIM minus the same quarter one year prior, in basis points. *Thresholds:* **< -25 bps** Watch; **< -50 bps** Severe margin compression (deposit costs rising faster than asset yields, threatening organic loss-absorption capacity).
+""")
 
----
+            st.divider()
 
-### Group 3: Composite Distress Scores *(Asset-Tier Peer-Grouped)*
+            st.markdown(
+                f"### {ICON_LAYERS}Group 3: Composite Distress Scores *(Asset-Tier Peer-Grouped)*",
+                unsafe_allow_html=True,
+            )
+            st.markdown("""
 * **SCOR Proxy (`0–100`):** 12-factor quarterly downgrade risk index modeled on the FDIC's Statistical CAMELS Off-Site Rating (SCOR) inputs, scored within each bank's asset tier. *Thresholds:* **≥ 50.0** Watch; **≥ 75.0** High 1-year downgrade risk.
 * **CAMELS Z & CAMELS N (`X/6`):** Equal-weighted peer-tier Z-score across Capital (-), NPA (+), Texas Ratio (+), ROA (-), Liquidity (-), and Uninsured Deposits (+). *Thresholds:* **> +1.50** Watch; **> +2.00** Severe. **`CAMELS N`** flags when fewer than 6 components are reported (e.g., CBLR banks without CET1).
 """)
@@ -3052,43 +3049,87 @@ with tab5:
             "Ensure `2_build_database.py` has been updated with the 4 international pillars and re-run."
         )
     else:
+        # 1. Comma-formatted reporting quarter table
+        t5_disp = intl_df.drop(columns=["_rssd_id"]).copy()
+        t5_fmt = {
+            "FDIC Cert": "{:.0f}",
+            "Assets ($M)": "{:,.1f}",
+            "Comm LCs ($M)": "{:,.1f}",
+            "Total Trade LCs ($M)": "{:,.1f}",
+            "Trade LC / Loans (%)": "{:,.2f}",
+            "Intl Loans ($M)": "{:,.1f}",
+            "Fgn Office Dep ($M)": "{:,.1f}",
+            "Fgn Dep (%)": "{:,.2f}",
+            "Vostro Dep ($M)": "{:,.1f}",
+            "Vostro (%)": "{:,.2f}",
+            "Nostro ($M)": "{:,.1f}",
+            "Remit Value ($M)": "{:,.1f}",
+            "Remit Count": "{:,.0f}",
+        }
         st.dataframe(
-            intl_df.drop(columns=["_rssd_id"]),
+            t5_disp.style.format(t5_fmt, na_rep="—"),
             use_container_width=True,
             hide_index=True,
         )
 
-        # ---- Scatter Plot: Trade Finance Intensity vs. Cross-Border Funding Footprint ----
+        # 2. Three Separate Bubble Charts by Asset Tier (G-SIB >=$100B, Regional >=$10B, Community <$10B)
         sc_df = intl_df.copy()
         sc_df["Cross-Border Funding (%)"] = (
             sc_df["Fgn Dep (%)"].fillna(0) + sc_df["Vostro (%)"].fillna(0)
         )
-        sc_plot = sc_df[
+        sc_df = sc_df[
             (sc_df["Trade LC / Loans (%)"].fillna(0) > 0)
             | (sc_df["Cross-Border Funding (%)"] > 0)
-        ].head(75)
+        ]
 
-        if not sc_plot.empty:
-            fig_intl_sc = px.scatter(
-                sc_plot,
-                x="Trade LC / Loans (%)",
-                y="Cross-Border Funding (%)",
-                size="Assets ($M)",
-                hover_name="Bank Name",
-                hover_data=["Comm LCs ($M)", "Intl Loans ($M)", "Remit Value ($M)"],
-                color_discrete_sequence=[PASTEL_PRIMARY_PALETTE[0]],
-                title="Trade Finance Specialists vs. Cross-Border Clearing Hubs (Top 75 Active Banks)",
-            )
-            st.plotly_chart(style_sla_chart(fig_intl_sc), use_container_width=True)
+        tier_buckets = [
+            (
+                "Large / G-SIB Banks (≥ $100B)",
+                sc_df[sc_df["Assets ($M)"] >= 100000.0].head(50),
+                PASTEL_PRIMARY_PALETTE[0],
+            ),
+            (
+                "Regional Banks ($10B – $100B)",
+                sc_df[(sc_df["Assets ($M)"] >= 10000.0) & (sc_df["Assets ($M)"] < 100000.0)].head(50),
+                PASTEL_PRIMARY_PALETTE[3],
+            ),
+            (
+                "Community Banks (< $10B)",
+                sc_df[sc_df["Assets ($M)"] < 10000.0].head(50),
+                PASTEL_PRIMARY_PALETTE[2],
+            ),
+        ]
 
-        # ---- 12-Quarter Single-Bank International Drilldown ----
+        st.markdown("### Trade Finance Specialists vs. Cross-Border Clearing Hubs by Asset Tier")
+        for tier_title, tier_df, tier_color in tier_buckets:
+            if tier_df.empty:
+                st.info(f"**{tier_title}:** No banks match the current international filters.")
+            else:
+                fig_tier_sc = px.scatter(
+                    tier_df,
+                    x="Trade LC / Loans (%)",
+                    y="Cross-Border Funding (%)",
+                    size="Assets ($M)",
+                    hover_name="Bank Name",
+                    hover_data={
+                        "Assets ($M)": ":,.1f",
+                        "Comm LCs ($M)": ":,.1f",
+                        "Intl Loans ($M)": ":,.1f",
+                        "Remit Value ($M)": ":,.1f",
+                    },
+                    color_discrete_sequence=[tier_color],
+                    title=f"{tier_title} — Trade LC Intensity vs. Cross-Border Funding (%)",
+                )
+                st.plotly_chart(style_sla_chart(fig_tier_sc), use_container_width=True)
+
+        # 3. 12-Quarter Single-Bank International Drilldown (ValueError-Safe)
         st.markdown("---")
         intl_df["_label"] = (
             intl_df["Bank Name"]
             + " ("
             + intl_df["State"].fillna("")
             + " - Cert #"
-            + intl_df["FDIC Cert"].fillna("N/A").astype(str)
+            + intl_df["FDIC Cert"].apply(lambda x: str(int(x)) if pd.notna(x) else "N/A")
             + ")"
         )
         t5_bank_opts = intl_df["_label"].tolist()
@@ -3118,56 +3159,59 @@ with tab5:
         )
 
         if not t5_hist.empty:
+            # Force uniform float64 dtypes so all-NULL columns never trigger Plotly wide-form ValueError
+            for col in t5_hist.columns:
+                if col != "report_date":
+                    t5_hist[col] = pd.to_numeric(t5_hist[col], errors="coerce").astype("float64")
+
             d1, d2 = st.columns(2)
             with d1:
-                df_t = t5_hist.rename(columns={
+                trade_map = {
                     "comm_lc_m": "Commercial LCs ($M)",
                     "fin_lc_m": "Financial Standby LCs ($M)",
                     "perf_lc_m": "Performance Standby LCs ($M)",
                     "ci_non_us_m": "Non-US C&I Loans ($M)",
                     "fgn_govt_m": "Foreign Govt Loans ($M)",
-                })
-                fig_d1 = px.line(
-                    df_t,
-                    x="report_date",
-                    y=[
-                        "Commercial LCs ($M)",
-                        "Financial Standby LCs ($M)",
-                        "Performance Standby LCs ($M)",
-                        "Non-US C&I Loans ($M)",
-                        "Foreign Govt Loans ($M)",
-                    ],
-                    markers=True,
-                    color_discrete_sequence=PASTEL_PRIMARY_PALETTE,
-                    title="Trade Finance & Cross-Border Lending ($ Millions)",
-                    labels={"value": "$ Millions", "report_date": "Quarter", "variable": "Exposure"},
-                )
-                fig_d1.update_traces(line=dict(width=3), marker=dict(size=7))
-                st.plotly_chart(style_sla_chart(fig_d1), use_container_width=True)
+                }
+                valid_trade = {k: v for k, v in trade_map.items() if not t5_hist[k].dropna().empty}
+                if not valid_trade:
+                    st.info("**Trade Finance & Cross-Border Lending ($M):** Not reported for this institution.")
+                else:
+                    df_t = t5_hist[["report_date"] + list(valid_trade.keys())].rename(columns=valid_trade)
+                    fig_d1 = px.line(
+                        df_t,
+                        x="report_date",
+                        y=list(valid_trade.values()),
+                        markers=True,
+                        color_discrete_sequence=PASTEL_PRIMARY_PALETTE,
+                        title="Trade Finance & Cross-Border Lending ($ Millions)",
+                        labels={"value": "$ Millions", "report_date": "Quarter", "variable": "Exposure"},
+                    )
+                    fig_d1.update_traces(line=dict(width=3), marker=dict(size=7))
+                    st.plotly_chart(style_sla_chart(fig_d1), use_container_width=True)
 
             with d2:
-                df_c = t5_hist.rename(columns={
+                corr_map = {
                     "fgn_dep_m": "Foreign Office Deposits ($M)",
                     "vostro_m": "Vostro Deposits (Fgn Banks & Govts, $M)",
                     "nostro_m": "Nostro (Due From Fgn Banks, $M)",
-                })
-                fig_d2 = px.line(
-                    df_c,
-                    x="report_date",
-                    y=[
-                        "Foreign Office Deposits ($M)",
-                        "Vostro Deposits (Fgn Banks & Govts, $M)",
-                        "Nostro (Due From Fgn Banks, $M)",
-                    ],
-                    markers=True,
-                    color_discrete_sequence=PASTEL_PRIMARY_PALETTE,
-                    title="Correspondent Banking & Foreign Deposits ($ Millions)",
-                    labels={"value": "$ Millions", "report_date": "Quarter", "variable": "Balance"},
-                )
-                fig_d2.update_traces(line=dict(width=3), marker=dict(size=7))
-                st.plotly_chart(style_sla_chart(fig_d2), use_container_width=True)
-
-
+                }
+                valid_corr = {k: v for k, v in corr_map.items() if not t5_hist[k].dropna().empty}
+                if not valid_corr:
+                    st.info("**Correspondent Banking & Foreign Deposits ($M):** Not reported for this institution.")
+                else:
+                    df_c = t5_hist[["report_date"] + list(valid_corr.keys())].rename(columns=valid_corr)
+                    fig_d2 = px.line(
+                        df_c,
+                        x="report_date",
+                        y=list(valid_corr.values()),
+                        markers=True,
+                        color_discrete_sequence=PASTEL_PRIMARY_PALETTE,
+                        title="Correspondent Banking & Foreign Deposits ($ Millions)",
+                        labels={"value": "$ Millions", "report_date": "Quarter", "variable": "Balance"},
+                    )
+                    fig_d2.update_traces(line=dict(width=3), marker=dict(size=7))
+                    st.plotly_chart(style_sla_chart(fig_d2), use_container_width=True)
 # ==========================================
 # BRANDED FOOTER
 # ==========================================
