@@ -915,26 +915,41 @@ with tab2:
     ndfi_eq_expr = safe_col_sql(
         avail_cols, "ndfi_to_equity", "ndfi_to_equity * 100", "NULL"
     )
-    ndfi_mort_expr = safe_col_sql(
-        avail_cols, "ndfi_mortgage_pct", "ndfi_mortgage_pct * 100", "NULL"
-    )
-    ndfi_biz_expr = safe_col_sql(
-        avail_cols, "ndfi_business_pct", "ndfi_business_pct * 100", "NULL"
-    )
-    ndfi_pe_expr = safe_col_sql(
-        avail_cols, "ndfi_pe_pct", "ndfi_pe_pct * 100", "NULL"
-    )
-    ndfi_cons_expr = safe_col_sql(
-        avail_cols, "ndfi_consumer_pct", "ndfi_consumer_pct * 100", "NULL"
-    )
-    ndfi_oth_expr = safe_col_sql(
-        avail_cols, "ndfi_other_pct", "ndfi_other_pct * 100", "NULL"
-    )
     ndfi_unused_expr = safe_col_sql(
         avail_cols, "ndfi_unused_commitments", "ndfi_unused_commitments / 1000.0", "NULL"
     )
     ndfi_tot_exp_expr = safe_col_sql(
         avail_cols, "ndfi_total_exp_to_cap", "ndfi_total_exp_to_cap * 100", "NULL"
+    )
+    ndfi_mort_expr = safe_col_sql(
+        avail_cols, "ndfi_mortgage", "ndfi_mortgage / 1000.0", "NULL"
+    )
+    ndfi_biz_expr = safe_col_sql(
+        avail_cols, "ndfi_business", "ndfi_business / 1000.0", "NULL"
+    )
+    ndfi_pe_expr = safe_col_sql(
+        avail_cols, "ndfi_pe", "ndfi_pe / 1000.0", "NULL"
+    )
+    ndfi_cons_expr = safe_col_sql(
+        avail_cols, "ndfi_consumer", "ndfi_consumer / 1000.0", "NULL"
+    )
+    ndfi_oth_expr = safe_col_sql(
+        avail_cols, "ndfi_other", "ndfi_other / 1000.0", "NULL"
+    )
+    ndfi_u_mort_expr = safe_col_sql(
+        avail_cols, "ndfi_unused_mortgage", "ndfi_unused_mortgage / 1000.0", "NULL"
+    )
+    ndfi_u_biz_expr = safe_col_sql(
+        avail_cols, "ndfi_unused_business", "ndfi_unused_business / 1000.0", "NULL"
+    )
+    ndfi_u_pe_expr = safe_col_sql(
+        avail_cols, "ndfi_unused_pe", "ndfi_unused_pe / 1000.0", "NULL"
+    )
+    ndfi_u_cons_expr = safe_col_sql(
+        avail_cols, "ndfi_unused_consumer", "ndfi_unused_consumer / 1000.0", "NULL"
+    )
+    ndfi_u_oth_expr = safe_col_sql(
+        avail_cols, "ndfi_unused_other", "ndfi_unused_other / 1000.0", "NULL"
     )
 
 
@@ -977,11 +992,16 @@ with tab2:
                {ndfi_unused_expr} AS ndfi_unused_m,
                {ndfi_eq_expr} AS ndfi_equity_pct,
                {ndfi_tot_exp_expr} AS ndfi_tot_exp_cap_pct,
-               {ndfi_mort_expr} AS ndfi_mortgage_pct,
-               {ndfi_biz_expr} AS ndfi_business_pct,
-               {ndfi_pe_expr} AS ndfi_pe_pct,
-               {ndfi_cons_expr} AS ndfi_consumer_pct,
-               {ndfi_oth_expr} AS ndfi_other_pct,               
+               {ndfi_mort_expr} AS ndfi_mortgage_m,
+               {ndfi_biz_expr} AS ndfi_business_m,
+               {ndfi_pe_expr} AS ndfi_pe_m,
+               {ndfi_cons_expr} AS ndfi_consumer_m,
+               {ndfi_oth_expr} AS ndfi_other_m,
+               {ndfi_u_mort_expr} AS ndfi_u_mortgage_m,
+               {ndfi_u_biz_expr} AS ndfi_u_business_m,
+               {ndfi_u_pe_expr} AS ndfi_u_pe_m,
+               {ndfi_u_cons_expr} AS ndfi_u_consumer_m,
+               {ndfi_u_oth_expr} AS ndfi_u_other_m,  
                (ndfi_loans / NULLIF(tier1_capital + acl_loans, 0)) * 100 AS ndfi_cap_pct,
                afs_unrealized_gl / 1000.0 AS afs_gl_m,
                htm_unrealized_gl / 1000.0 AS htm_gl_m,
@@ -1477,7 +1497,7 @@ with tab2:
                         labels={"value": "$ Millions", "report_date": "Quarter", "variable": "Exposure"},
                     )
                     fig_ndfi_vol.update_traces(line=dict(width=3), marker=dict(size=7))
-                    st.plotly_chart(style_sla_chart(fig_ndfi_vol), use_container_width=True)            
+                    st.plotly_chart(style_sla_chart(fig_ndfi_vol), use_container_width=True)  
 
             with cr5c2:
                 plot_box(
@@ -1488,23 +1508,42 @@ with tab2:
                     [(100.0, "100% Capital Concentration", "dash", CHARCOAL)],
                 )
 
-            ndfi_mix_cols = [
-                "ndfi_mortgage_pct",
-                "ndfi_business_pct",
-                "ndfi_pe_pct",
-                "ndfi_consumer_pct",
-                "ndfi_other_pct",
+
+
+            ndfi_view = st.radio(
+                "NDFI Breakdown View ($ Millions)",
+                ["Funded Loans", "Unused Commitments", "Total Exposure (Funded + Unused)"],
+                horizontal=True,
+                key="t2_ndfi_view",
+            )
+
+            funded_cols = ["ndfi_mortgage_m", "ndfi_business_m", "ndfi_pe_m", "ndfi_consumer_m", "ndfi_other_m"]
+            unused_cols = ["ndfi_u_mortgage_m", "ndfi_u_business_m", "ndfi_u_pe_m", "ndfi_u_consumer_m", "ndfi_u_other_m"]
+            type_labels = [
+                "Mortgage NDFI ($M)",
+                "Business NDFI ($M)",
+                "Pvt. Equity NDFI ($M)",
+                "Consumer NDFI ($M)",
+                "Other NDFI ($M)",
             ]
-            mix_df = hist.dropna(subset=ndfi_mix_cols, how="all").rename(columns={
-                "ndfi_mortgage_pct": "Mortgage NDFI (%)",
-                "ndfi_business_pct": "Business NDFI (%)",
-                "ndfi_pe_pct": "Pvt. Equity NDFI (%)",
-                "ndfi_consumer_pct": "Consumer NDFI (%)",
-                "ndfi_other_pct": "Other NDFI (%)",
-            })
-            if mix_df.empty:
+
+            plot_df = pd.DataFrame({"report_date": hist["report_date"]})
+            if ndfi_view == "Funded Loans":
+                for lbl, c in zip(type_labels, funded_cols):
+                    plot_df[lbl] = hist[c]
+            elif ndfi_view == "Unused Commitments":
+                for lbl, c in zip(type_labels, unused_cols):
+                    plot_df[lbl] = hist[c]
+            else:
+                for lbl, fc, uc in zip(type_labels, funded_cols, unused_cols):
+                    both_na = hist[fc].isna() & hist[uc].isna()
+                    plot_df[lbl] = (hist[fc].fillna(0) + hist[uc].fillna(0)).where(~both_na)
+
+            plot_df = plot_df.dropna(subset=type_labels, how="all")
+
+            if plot_df.empty:
                 st.info(
-                    "**NDFI Loans by Type (% of Total NDFI):** Disaggregated Schedule RC-C Memo 10 (`PV05`–`PV09`) is reported starting Q4 2024 by eligible larger banks."
+                    f"**NDFI {ndfi_view} by Type ($ Millions):** Disaggregated Schedule RC-C Memo 10 (`PV05`–`PV09`) and RC-L Item 1.e.(3) (`PV12`–`PV16`) are reported starting Q4 2024 by banks with ≥ $10B in assets."
                 )
             else:
                 latest_ndfi_eq = hist["ndfi_equity_pct"].dropna()
@@ -1513,28 +1552,23 @@ with tab2:
                 if not latest_ndfi_eq.empty:
                     title_notes.append(f"NDFI / Equity: {latest_ndfi_eq.iloc[-1]:.1f}%")
                 if not latest_tot_exp.empty:
-                    title_notes.append(f"Total Exposure (Funded+Unused) / Cap: {latest_tot_exp.iloc[-1]:.1f}%")
+                    title_notes.append(f"Total Exposure / Cap: {latest_tot_exp.iloc[-1]:.1f}%")
                 suffix = f" — {' | '.join(title_notes)}" if title_notes else ""
 
-                fig_ndfi_mix = px.bar(
-                    mix_df,
+                fig_ndfi_mix = px.line(
+                    plot_df,
                     x="report_date",
-                    y=[
-                        "Mortgage NDFI (%)",
-                        "Business NDFI (%)",
-                        "Pvt. Equity NDFI (%)",
-                        "Consumer NDFI (%)",
-                        "Other NDFI (%)",
-                    ],
+                    y=type_labels,
+                    markers=True,
                     color_discrete_sequence=PASTEL_PRIMARY_PALETTE,
-                    title=f"NDFI Loans by Type (% of Total NDFI){suffix}",
+                    title=f"NDFI {ndfi_view} by Type ($ Millions){suffix}",
                     labels={
-                        "value": "% of Total NDFI",
+                        "value": "$ Millions",
                         "report_date": "Quarter",
                         "variable": "NDFI Type",
                     },
                 )
-                fig_ndfi_mix.update_layout(barmode="stack")
+                fig_ndfi_mix.update_traces(line=dict(width=3), marker=dict(size=7))
                 st.plotly_chart(style_sla_chart(fig_ndfi_mix), use_container_width=True)
 
 
