@@ -68,6 +68,7 @@ def build_call_report_data():
 
         por = load_schedule(q_folder, "Bulk POR")
         rc = load_schedule(q_folder, "Schedule RC ")
+        rca = load_schedule(q_folder, "Schedule RCA")
         rcb = load_schedule(q_folder, "Schedule RCB")
         rcc = load_schedule(q_folder, "Schedule RCC")
         rce = load_schedule(q_folder, "Schedule RCE")
@@ -111,7 +112,7 @@ def build_call_report_data():
         if "IDRSSD" in df.columns:
             df.drop(columns=["IDRSSD"], inplace=True)
 
-        for sched in [rc, rcb, rcc, rce, rcl, rcm, rcn, rco, rcr, ri]:
+        for sched in [rc, rca, rcb, rcc, rce, rcl, rcm, rcn, rco, rcr, ri]:
             if not sched.empty and "IDRSSD" in sched.columns:
                 sched_clean = sched.copy()
                 sched_clean.columns = [str(c).strip() for c in sched_clean.columns]
@@ -228,9 +229,47 @@ def build_call_report_data():
         df["ndfi_pe"]       = get_col(df, "RCFDPV07", "RCONPV07", default_zero=False)
         df["ndfi_consumer"] = get_col(df, "RCFDPV08", "RCONPV08", default_zero=False)
         df["ndfi_other"]    = get_col(df, "RCFDPV09", "RCONPV09", default_zero=False)
+        
+        # ---- International Payments, Trade Finance & Correspondent Banking ----
+        # Pillar 1: Retail Cross-Border Remittances (Schedule RC-M, Item 16 - Annual Q4)
+        df["intl_remit_count"] = get_col(df, "", "RCONN523", default_zero=False)
+        df["intl_remit_value"] = get_col(df, "", "RCONN524", default_zero=False)
+
+        # Pillar 2: Trade Finance & Guarantees (Schedule RC-L, Items 2, 3, 4)
+        df["comm_lc"]        = get_col(df, "RCFD3411", "RCON3411", default_zero=False)
+        df["fin_standby_lc"] = get_col(df, "RCFD3819", "RCON3819", default_zero=False)
+        df["perf_standby_lc"]= get_col(df, "RCFD3821", "RCON3821", default_zero=False)
+
+        # Pillar 3: Cross-Border Corporate & Sovereign Lending (Schedule RC-C, Pt I)
+        df["ci_loans_non_us"] = get_col(df, "RCFD1764", "RCON1764", default_zero=False)
+        df["loans_fgn_govt"]  = get_col(df, "RCFD2081", "RCON2081", default_zero=False)
+
+        # Pillar 4: Correspondent Banking (Nostro/Vostro) & Foreign Office Footprint
+        df["due_from_fgn_banks"] = get_col(df, "RCFD0070", "RCON0070", default_zero=False)
+        df["fgn_office_deposits"] = get_col(df, "", "RCFN2200", default_zero=False)
+
+        # Domestic-office Vostro deposits of foreign banks & foreign governments (Schedule RC-E)
+        fgn_bk_tx  = get_col(df, "", "RCON2213", default_zero=False)
+        fgn_bk_ntx = get_col(df, "", "RCON2236", default_zero=False)
+        df["fgn_bank_deposits"] = (fgn_bk_tx.fillna(0) + fgn_bk_ntx.fillna(0)).where(
+            fgn_bk_tx.notna() | fgn_bk_ntx.notna()
+        )
+
+        fgn_gv_tx  = get_col(df, "", "RCON2216", default_zero=False)
+        fgn_gv_ntx = get_col(df, "", "RCON2377", default_zero=False)
+        df["fgn_govt_deposits"] = (fgn_gv_tx.fillna(0) + fgn_gv_ntx.fillna(0)).where(
+            fgn_gv_tx.notna() | fgn_gv_ntx.notna()
+        )
 
         # Schedule RC-L, Item 1.e.(3) (Total Unused Commitments to NDFIs, effective Q4 2024)
         df["ndfi_unused_commitments"] = get_col(df, "RCFDPV11", "RCONPV11", default_zero=False)
+        
+        # Schedule RC-L, Item 1.e.(3)(a)-(e) (Disaggregated Unused NDFI Commitments, >=$10B banks)
+        df["ndfi_unused_mortgage"] = get_col(df, "RCFDPV12", "RCONPV12", default_zero=False)
+        df["ndfi_unused_business"] = get_col(df, "RCFDPV13", "RCONPV13", default_zero=False)
+        df["ndfi_unused_pe"]       = get_col(df, "RCFDPV14", "RCONPV14", default_zero=False)
+        df["ndfi_unused_consumer"] = get_col(df, "RCFDPV15", "RCONPV15", default_zero=False)
+        df["ndfi_unused_other"]    = get_col(df, "RCFDPV16", "RCONPV16", default_zero=False)
         
         df["afs_unrealized_gl"] = get_col(df, "RCFD1773", "RCON1773") - get_col(
             df, "RCFD1772", "RCON1772"
@@ -342,6 +381,22 @@ def build_call_report_data():
             "ndfi_consumer", 
             "ndfi_other", 
             "ndfi_unused_commitments",
+            "ndfi_unused_mortgage",
+            "ndfi_unused_business",
+            "ndfi_unused_pe",
+            "ndfi_unused_consumer",
+            "ndfi_unused_other",
+            "intl_remit_count",
+            "intl_remit_value",
+            "comm_lc",
+            "fin_standby_lc",
+            "perf_standby_lc",
+            "ci_loans_non_us",
+            "loans_fgn_govt",
+            "due_from_fgn_banks",
+            "fgn_office_deposits",
+            "fgn_bank_deposits",
+            "fgn_govt_deposits",
             "afs_unrealized_gl",
             "htm_unrealized_gl",
             "total_unrealized_gl",
@@ -454,6 +509,39 @@ def build_call_report_data():
     )
     full_df["nib_to_deposits"] = full_df["nib_deposits"] / deposits
     
+    # Carry forward annual Q4 remittance figures within each bank (up to 3 quarters)
+    # so Q1-Q3 views still reflect the bank's latest annual cross-border remittance volume
+    full_df["intl_remit_count_latest"] = (
+        full_df.groupby("rssd_id")["intl_remit_count"].ffill(limit=3)
+    )
+    full_df["intl_remit_value_latest"] = (
+        full_df.groupby("rssd_id")["intl_remit_value"].ffill(limit=3)
+    )
+
+    # International & Trade Finance Composite Totals & Intensity Ratios
+    total_loans_base = full_df["total_loans"].replace(0, np.nan)
+
+    full_df["total_trade_lc"] = (
+        full_df["comm_lc"].fillna(0)
+        + full_df["fin_standby_lc"].fillna(0)
+        + full_df["perf_standby_lc"].fillna(0)
+    )
+    full_df["total_intl_loans"] = (
+        full_df["ci_loans_non_us"].fillna(0)
+        + full_df["loans_fgn_govt"].fillna(0)
+    )
+    full_df["total_vostro_deposits"] = (
+        full_df["fgn_bank_deposits"].fillna(0)
+        + full_df["fgn_govt_deposits"].fillna(0)
+    )
+
+    full_df["trade_lc_to_loans"]       = full_df["total_trade_lc"] / total_loans_base
+    full_df["comm_lc_to_loans"]        = full_df["comm_lc"] / total_loans_base
+    full_df["intl_loans_to_loans"]     = full_df["total_intl_loans"] / total_loans_base
+    full_df["fgn_deposits_to_total"]   = full_df["fgn_office_deposits"].fillna(0) / deposits
+    full_df["vostro_to_deposits"]      = full_df["total_vostro_deposits"] / deposits
+    full_df["nostro_to_assets"]        = full_df["due_from_fgn_banks"].fillna(0) / assets
+    
     full_df["liquid_assets"] = full_df["cash_and_due"] + full_df["total_securities"]
     full_df["liquid_assets_ratio"] = full_df["liquid_assets"] / assets
     full_df["loans_to_deposits"] = full_df["total_loans"] / deposits
@@ -465,10 +553,20 @@ def build_call_report_data():
         np.nan,
     )
     full_df["reciprocal_to_deposits"] = full_df["total_reciprocal_deposits"] / deposits
+    full_df["reciprocal_deposits"] = full_df["total_reciprocal_deposits"]
     full_df["fhlb_to_assets"] = full_df["fhlb_borrowings"] / assets
     full_df["repos_to_assets"] = full_df["repos"] / assets
     full_df["uninsured_ratio"] = full_df["uninsured_deposits"] / deposits
     full_df["uninsured_to_liquid"] = full_df["uninsured_deposits"] / full_df["liquid_assets"].replace(0, np.nan)
+
+    # Private-Analyst Stress Proxies (Bauer / Weiss / Veribanc Style)
+    tang_assets = (full_df["total_assets"] - full_df["intangible_assets"]).replace(0, np.nan)
+    full_df["adj_tce_ratio"] = (
+        full_df["tangible_equity"] + full_df["total_unrealized_gl"]
+    ) / tang_assets
+    full_df["liq_to_uninsured"] = (
+        full_df["liquid_assets"] / full_df["uninsured_deposits"].replace(0, np.nan)
+    )
 
     # QoQ, YoY & 3-Year (12Q) Growth Metrics (sanitizing +/- inf from zero denominators)
     grp = full_df.groupby("rssd_id")
@@ -494,6 +592,10 @@ def build_call_report_data():
     rev_yoy = grp["_total_rev_ann"].pct_change(4).replace([np.inf, -np.inf], np.nan)
     exp_yoy = grp["noninterest_exp_ann"].pct_change(4).replace([np.inf, -np.inf], np.nan)
     full_df["operating_leverage_yoy"] = rev_yoy - exp_yoy
+    
+    # 4-Quarter NIM Compression in Basis Points (Current NIM vs. Prior Year Same Quarter)
+    full_df["nim_change_4q_bps"] = (full_df["nim"] - grp["nim"].shift(4)) * 10000.0
+    
     full_df.drop(columns=["_total_rev_ann"], inplace=True)
 
     # Methodology 1: Roy's Safety-First Bank Z-Score (8Q rolling ROA volatility with floor)
