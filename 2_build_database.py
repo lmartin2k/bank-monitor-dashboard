@@ -1105,6 +1105,43 @@ def build_bhc_quarterly_metrics():
             + _s(raw, "BHCKG316").fillna(0)
             + _s(raw, "BHCKG320").fillna(0)
         )
+
+        # ---- FR Y-9LP: Parent Company Only Balance Sheet (Schedule PC) & Income (Schedule PI) ----
+        df["parent_cash"] = _s(raw, "BHCP5993").fillna(0) + _s(raw, "BHCP0010").fillna(0)
+        parent_inv_subs = (
+            _s(raw, "BHCP3239").fillna(0)  # Equity investments in bank subsidiaries
+            + _s(raw, "BHCP1273").fillna(0)  # Equity investments in nonbank subsidiaries
+            + _s(raw, "BHCP0201").fillna(0)  # Equity investments in subsidiary BHCs
+        )
+        df["parent_total_equity"] = _s(raw, "BHCP3210")
+        parent_debt = (
+            _s(raw, "BHCP2309").fillna(0)  # Commercial paper
+            + _s(raw, "BHCP2332").fillna(0)  # Other short-term borrowings
+            + _s(raw, "BHCP0368").fillna(0)  # Other borrowed money (>1 yr)
+            + _s(raw, "BHCP4062").fillna(0)  # Subordinated notes & debentures
+        )
+        parent_eq_base = df["parent_total_equity"].replace(0, np.nan)
+        df["double_leverage_ratio"] = np.where(parent_inv_subs > 0, parent_inv_subs / parent_eq_base, np.nan)
+        df["parent_debt_to_equity"] = parent_debt / parent_eq_base
+
+        # Consolidated Adjusted TCE (Mark-to-Market Solvency Proxy)
+        tang_assets = (df["total_assets"] - _s(raw, "BHCK2143", "BHCK3163").fillna(0)).replace(0, np.nan)
+        df["bhc_adj_tce_ratio"] = (
+            tang_eq + df["afs_unrealized_gl"].fillna(0) + df["htm_unrealized_gl"].fillna(0)
+        ) / tang_assets
+
+        # Schedule PI (YTD -> Annualized)
+        m_num = int(q[4:6])
+        ann_f = 12.0 / m_num if m_num in (3, 6, 9, 12) else 1.0
+        p_div_bank = _s(raw, "BHCP0508")
+        p_op_inc = _s(raw, "BHCP4000").replace(0, np.nan)
+        p_op_exp_ann = (_s(raw, "BHCP4130") * ann_f).replace(0, np.nan)
+
+        df["sub_dividend_reliance"] = p_div_bank / p_op_inc
+        df["parent_cash_runway_yrs"] = np.where(
+            p_op_exp_ann > 0, df["parent_cash"] / p_op_exp_ann, np.nan
+        )
+
         frames.append(df.dropna(subset=["parent_rssd_id"]))
 
     if not frames:
