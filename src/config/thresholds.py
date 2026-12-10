@@ -2,13 +2,13 @@
 
 Serving as a single source of truth for both pandas Styler cell highlighting
 and Plotly ``add_hline`` reference lines ensures visual alerts never drift
-out of sync across pages.
+out of sync across Bank Subsidiary and Parent Holding Company pages.
 """
 
 from __future__ import annotations
 
 # ==========================================
-# PEER ASSET TIER DEFINITIONS
+# BANK SUBSIDIARY PEER ASSET TIERS
 # ==========================================
 TIER_LARGE: str = "Large / G-SIB (>$100B)"
 TIER_REGIONAL: str = "Regional ($10B-$100B)"
@@ -17,6 +17,20 @@ TIER_ORDER: list[str] = [TIER_LARGE, TIER_REGIONAL, TIER_COMMUNITY]
 
 ASSET_TIER_LARGE_MIN_M: float = 100_000.0     # $100B in $ Millions
 ASSET_TIER_REGIONAL_MIN_M: float = 10_000.0   # $10B in $ Millions
+
+# ==========================================
+# BHC FEDERAL RESERVE TAILORING TIERS (FR Y-9C)
+# ==========================================
+BHC_TIER_GSIB: str = "G-SIB / Cat I–II (≥$250B)"
+BHC_TIER_LARGE_REG: str = "Large Regional / Cat III–IV ($100B–$250B)"
+BHC_TIER_MIDSIZE: str = "Mid-Size Regional ($10B–$100B)"
+BHC_TIER_SMALL: str = "Small BHC ($3B–$10B)"
+BHC_TIER_ORDER: list[str] = [
+    BHC_TIER_GSIB,
+    BHC_TIER_LARGE_REG,
+    BHC_TIER_MIDSIZE,
+    BHC_TIER_SMALL,
+]
 
 # ==========================================
 # 1. CAPITAL ADEQUACY & PCA THRESHOLDS (%)
@@ -124,3 +138,17 @@ ALTMAN_Z_DISTRESS: float = 1.10
 ROLLING_NPL_Z_BREAK: float = 2.00
 ROLLING_UNINSURED_Z_SPIKE: float = 2.0
 ROLLING_UNINSURED_Z_RUN: float = -2.0
+
+# ==========================================
+# 6. PARENT HOLDING COMPANY (FR Y-9LP) THRESHOLDS
+# ==========================================
+DOUBLE_LEVERAGE_WATCH: float = 120.0     # Federal Reserve supervisory red flag
+DOUBLE_LEVERAGE_SEVERE: float = 135.0
+PARENT_DTE_WATCH: float = 25.0           # Parent-only debt / parent equity (%)
+PARENT_DTE_SEVERE: float = 40.0
+PARENT_CASH_RUNWAY_WATCH: float = 1.0    # Years of parent operating + interest expense
+PARENT_CASH_RUNWAY_SEVERE: float = 0.5
+SUB_DIV_RELIANCE_WATCH: float = 80.0     # Bank dividends / parent total income (%)
+SUB_DIV_RELIANCE_SEVERE: float = 100.0
+NONBANK_SHARE_WATCH: float = 15.0        # Non-bank assets / consolidated BHC assets (%)
+NONBANK_SHARE_SEVERE: float = 30.0
