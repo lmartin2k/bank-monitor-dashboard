@@ -103,6 +103,7 @@ banks_list = run_query(
     "COALESCE(CAST(CAST(cert_number AS INTEGER) AS TEXT), 'N/A') || ')' AS label "
     "FROM banks ORDER BY bank_name"
 )
+banks_list["parent_rssd_id"] = pd.to_numeric(banks_list["parent_rssd_id"], errors="coerce")
 
 search_mode = st.radio(
     "Search Entry Point",
@@ -386,7 +387,11 @@ if tab_bhc is not None:
             f"### {ICON_LAYERS}FDIC-Insured Bank Subsidiaries Roster ({len(family_banks)})",
             unsafe_allow_html=True,
         )
-        rssd_placeholders = ",".join(["?"] * len(family_banks))
+        if family_banks.empty:
+            st.info(f"No FDIC-insured bank subsidiaries linked to **{bhc_name}** in `banks`.")
+        else:
+            rssd_placeholders = ",".join(["?"] * len(family_banks))
+        
         scor_c = safe_col_sql(avail_cols, "scor_proxy_score", "ROUND(m.scor_proxy_score, 1)")
         roster_df = run_query(
             f"""
@@ -451,7 +456,10 @@ if tab_bridge is not None:
                 (selected_parent_rssd,),
             )
             if bhc_latest.empty:
-                st.info(f"No FR Y-9C data available for **{bhc_name}** to construct the bridge.")
+                st.info(
+                    f"Both FR Y-9C data and at least one linked FDIC bank subsidiary are required "
+                    f"to construct the bridge for **{bhc_name}**."
+                )
             else:
                 b_q = bhc_latest.iloc[0]["report_date"]
                 rssd_placeholders = ",".join(["?"] * len(family_banks))
@@ -508,6 +516,12 @@ if tab_bridge is not None:
 # TAB C: BANK SUBSIDIARY 12Q CAMELS TRAJECTORY
 # ==========================================
 with tab_bank:
+    if family_banks.empty:
+        st.info(
+            f"No active FDIC-insured bank subsidiaries found in `banks` for **{bhc_name or 'this institution'}**."
+        )
+        st.stop()
+    
     if is_multibank:
         sub_labels = family_banks["label"].tolist()
         sub_idx = 0
