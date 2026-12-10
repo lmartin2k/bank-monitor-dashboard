@@ -143,7 +143,14 @@ def build_call_report_data():
 
         df["retained_earnings"] = get_col(df, "RCFD3632", "RCON3632")
         df["tier1_capital"] = get_col(df, "RCFA8274", "RCOA8274")
-        df["cet1_capital"] = get_col(df, "RCFAP859", "RCOAP859")
+        
+        # Fix CET1 (%), Adjusted CET1 (%), and Unrl G/L / CET1 (%) for Advanced Approaches filers
+        df["cet1_capital"] = (
+            get_col(df, "RCFAP859", "RCFWP859", default_zero=False)
+            .fillna(get_col(df, "", "RCOAP859", default_zero=False))
+            .fillna(0.0)
+        )
+        
         df["total_rwa"] = get_col(df, "RCFAA223", "RCOAA223")
 
         # Reported Tier 1 Leverage Ratio from Schedule RC-R Part I (normalized to decimal)
