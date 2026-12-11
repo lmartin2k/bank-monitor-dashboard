@@ -1,11 +1,4 @@
-"""Short Line Advisors — Bank Surveillance & Modern Payment Rail Intelligence.
-
-Thin Streamlit entrypoint configuring page metadata, injecting the brand theme,
-and routing across three workspaces via ``st.navigation()``:
-  1. Bank Subsidiary Monitors (FFIEC Call Reports 031 / 041)
-  2. Holding Company Monitors (FR Y-9C / FR Y-9LP)
-  3. Institution Dossier (Unified Parent BHC & Bank Subsidiary 12Q)
-"""
+"""Short Line Advisors — Bank Surveillance & Modern Payment Rail Intelligence."""
 
 from __future__ import annotations
 
