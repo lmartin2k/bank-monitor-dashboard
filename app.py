@@ -52,14 +52,19 @@ def inject_sidebar_svg_icons(icon_map: dict[str, str]) -> None:
         }
         """
     ]
+
     for url_path, filename in icon_map.items():
         svg_file = icon_dir / filename
         if svg_file.exists():
             b64 = base64.b64encode(svg_file.read_bytes()).decode("ascii")
+            selectors = [f'[data-testid="stSidebarNavLink"][href$="/{url_path}"]::before']
+            if url_path == "industry_pulse":
+                selectors.append('[data-testid="stSidebarNavLink"][href$="/"]::before')
             css_rules.append(
-                f'[data-testid="stSidebarNavLink"][href$="/{url_path}"]::before {{ '
+                f"{', '.join(selectors)} {{ "
                 f'background-image: url("data:image/svg+xml;base64,{b64}"); }}'
             )
+    
     st.markdown(f"<style>{''.join(css_rules)}</style>", unsafe_allow_html=True)
 
 
