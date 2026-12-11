@@ -9,6 +9,9 @@ and routing across three workspaces via ``st.navigation()``:
 
 from __future__ import annotations
 
+import base64
+from pathlib import Path
+
 import streamlit as st
 
 from src.data.db import get_available_quarters
@@ -37,53 +40,96 @@ if not get_available_quarters():
     )
     st.stop()
 
+
+def inject_sidebar_svg_icons(icon_map: dict[str, str]) -> None:
+    """Inject base64-encoded SVG icons into Streamlit sidebar navigation links."""
+    icon_dir = Path("assets/icons")
+    css_rules = [
+        """
+        [data-testid="stSidebarNavLink"]::before {
+            content: "";
+            display: inline-block;
+            width: 18px;
+            height: 18px;
+            margin-right: 8px;
+            background-size: contain;
+            background-repeat: no-repeat;
+            background-position: center;
+            flex-shrink: 0;
+        }
+        """
+    ]
+    for url_path, filename in icon_map.items():
+        svg_file = icon_dir / filename
+        if svg_file.exists():
+            b64 = base64.b64encode(svg_file.read_bytes()).decode("ascii")
+            css_rules.append(
+                f'[data-testid="stSidebarNavLink"][href$="/{url_path}"]::before {{ '
+                f'background-image: url("data:image/svg+xml;base64,{b64}"); }}'
+            )
+    st.markdown(f"<style>{''.join(css_rules)}</style>", unsafe_allow_html=True)
+
+
+inject_sidebar_svg_icons(
+    {
+        "industry_pulse": "institutions_bank.svg",
+        "troubled_screener": "risk_matrix.svg",
+        "stablecoins": "payment_rails.svg",
+        "brokered_deposits": "capital_liquidity.svg",
+        "international": "international_globe.svg",
+        "bhc_pulse": "institutions_bank.svg",
+        "bhc_screener": "risk_matrix.svg",
+        "entity_dossier": "settings_rails.svg",
+    }
+)
+
 pg = st.navigation(
     {
         "Bank Subsidiary Monitors": [
             st.Page(
                 "pages/1_industry_pulse.py",
                 title="Industry & Peer-Tier Pulse",
-                icon="📊",
+                url_path="industry_pulse",
                 default=True,
             ),
             st.Page(
                 "pages/2_troubled_screener.py",
                 title="Troubled-Bank Screener",
-                icon="🚨",
+                url_path="troubled_screener",
             ),
             st.Page(
                 "pages/4_stablecoins.py",
                 title="Stablecoins & Deposit Tokens",
-                icon="🪙",
+                url_path="stablecoins",
             ),
             st.Page(
                 "pages/5_brokered_deposits.py",
                 title="Brokered Deposit Market",
-                icon="🎯",
+                url_path="brokered_deposits",
             ),
             st.Page(
                 "pages/6_international.py",
                 title="International & Trade Finance",
-                icon="🌍",
+                url_path="international",
             ),
         ],
         "Holding Company Monitors": [
             st.Page(
                 "pages/7_bhc_pulse.py",
                 title="BHC Industry & Peer Pulse",
-                icon="🏛️",
+                url_path="bhc_pulse",
             ),
             st.Page(
                 "pages/8_bhc_screener.py",
                 title="BHC Supervisory Screener",
-                icon="🛡️",
+                url_path="bhc_screener",
             ),
         ],
         "Institution Dossier": [
             st.Page(
                 "pages/3_entity_dossier.py",
                 title="Bank & BHC 12Q Dossier",
-                icon="🏦",
+                url_path="entity_dossier",
             ),
         ],
     }

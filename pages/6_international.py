@@ -18,8 +18,22 @@ from src.data.db import (
     run_query,
     safe_col_sql,
 )
-from src.ui.charts import plot_multi_box, style_sla_chart
+from src.ui.charts import style_sla_chart
 from src.ui.theme import ICON_GLOBE, PASTEL_PRIMARY_PALETTE
+
+def scale_dollar_series(
+    df: pd.DataFrame, cols: list[str]
+) -> tuple[pd.DataFrame, str, str, str]:
+    """Scale a DataFrame whose columns are in $ Millions to $B, $M, or $K."""
+    scaled = df.copy()
+    max_val = scaled[cols].abs().max().max()
+    if pd.isna(max_val) or max_val >= 1_000.0:
+        scaled[cols] = scaled[cols] / 1_000.0
+        return scaled, "$ Billions", "B", ",.1f"
+    if max_val >= 1.0:
+        return scaled, "$ Millions", "M", ",.1f"
+    scaled[cols] = scaled[cols] * 1_000.0
+    return scaled, "$ Thousands", "K", ",.0f"
 
 st.markdown(
     f'<div class="sla-section-title">{ICON_GLOBE}International Payments, Trade Finance &amp; Correspondent Banking</div>',
@@ -203,34 +217,69 @@ else:
         for col in t5_hist.columns:
             if col != "report_date":
                 t5_hist[col] = pd.to_numeric(t5_hist[col], errors="coerce").astype("float64")
-
+         
         d1, d2 = st.columns(2)
         with d1:
-            plot_multi_box(
-                t5_hist,
-                {
-                    "comm_lc_m": "Commercial LCs ($M)",
-                    "fin_lc_m": "Financial Standby LCs ($M)",
-                    "perf_lc_m": "Performance Standby LCs ($M)",
-                    "ci_non_us_m": "Non-US C&I Loans ($M)",
-                    "fgn_govt_m": "Foreign Govt Loans ($M)",
-                },
-                "Trade Finance & Cross-Border Lending ($ Millions)",
-                "$ Millions",
-                show_notes=False,
+            trade_cols = [
+                "comm_lc_m",
+                "fin_lc_m",
+                "perf_lc_m",
+                "ci_non_us_m",
+                "fgn_govt_m",
+            ]
+            trade_df, t_title, t_sfx, t_fmt = scale_dollar_series(t5_hist, trade_cols)
+            trade_rename = {
+                "comm_lc_m": f"Commercial LCs (${t_sfx})",
+                "fin_lc_m": f"Financial Standby LCs (${t_sfx})",
+                "perf_lc_m": f"Performance Standby LCs (${t_sfx})",
+                "ci_non_us_m": f"Non-US C&I Loans (${t_sfx})",
+                "fgn_govt_m": f"Foreign Govt Loans (${t_sfx})",
+            }
+            trade_plot = trade_df[["report_date", *trade_cols]].rename(columns=trade_rename)
+            fig_trade = px.line(
+                trade_plot,
+                x="report_date",
+                y=list(trade_rename.values()),
+                markers=True,
+                color_discrete_sequence=PASTEL_PRIMARY_PALETTE,
+                title=f"Trade Finance & Cross-Border Lending ({t_title})",
+                labels={"value": t_title, "report_date": "Quarter", "variable": "Metric"},
             )
+            fig_trade.update_traces(line=dict(width=3), marker=dict(size=7))
+            fig_trade.update_yaxes(
+                title_text=t_title,
+                tickprefix="$",
+                ticksuffix=t_sfx,
+                tickformat=t_fmt,
+            )
+            st.plotly_chart(style_sla_chart(fig_trade), width="stretch")
+
         with d2:
-            plot_multi_box(
-                t5_hist,
-                {
-                    "fgn_dep_m": "Foreign Office Deposits ($M)",
-                    "vostro_m": "Vostro Deposits (Fgn Banks & Govts, $M)",
-                    "nostro_m": "Nostro (Due From Fgn Banks, $M)",
-                },
-                "Correspondent Banking & Foreign Deposits ($ Millions)",
-                "$ Millions",
-                show_notes=False,
+            corr_cols = ["fgn_dep_m", "vostro_m", "nostro_m"]
+            corr_df, c_title, c_sfx, c_fmt = scale_dollar_series(t5_hist, corr_cols)
+            corr_rename = {
+                "fgn_dep_m": f"Foreign Office Deposits (${c_sfx})",
+                "vostro_m": f"Vostro Deposits (Fgn Banks & Govts, ${c_sfx})",
+                "nostro_m": f"Nostro (Due From Fgn Banks, ${c_sfx})",
+            }
+            corr_plot = corr_df[["report_date", *corr_cols]].rename(columns=corr_rename)
+            fig_corr = px.line(
+                corr_plot,
+                x="report_date",
+                y=list(corr_rename.values()),
+                markers=True,
+                color_discrete_sequence=PASTEL_PRIMARY_PALETTE,
+                title=f"Correspondent Banking & Foreign Deposits ({c_title})",
+                labels={"value": c_title, "report_date": "Quarter", "variable": "Metric"},
             )
+            fig_corr.update_traces(line=dict(width=3), marker=dict(size=7))
+            fig_corr.update_yaxes(
+                title_text=c_title,
+                tickprefix="$",
+                ticksuffix=c_sfx,
+                tickformat=c_fmt,
+            )
+            st.plotly_chart(style_sla_chart(fig_corr), width="stretch")
 
 with st.expander("📖 International & Trade Finance Glossary (4 Call Report Pillars)", expanded=False):
     st.markdown(INTERNATIONAL_GLOSSARY_MD)
