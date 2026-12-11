@@ -418,7 +418,7 @@ def inject_custom_css() -> None:
         /* Fix iPadOS Safari/Chrome viewport clipping */
         html, body, .stApp,
         [data-testid="stAppViewContainer"],
-        [data-testid="stMain"] {{}
+        [data-testid="stMain"] {{
             height: auto !important;
             min-height: 100dvh !important;
             overflow-y: auto !important;
